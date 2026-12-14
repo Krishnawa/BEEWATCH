@@ -19,6 +19,8 @@
 #define LOAD_GLCD    // Font 1, the built-in 6x8 font used by the demo
 #define LOAD_FONT2
 #define LOAD_FONT4
+#define LOAD_FONT6   // large digits (BEEWATCH_Demo)
+#define LOAD_FONT7   // 7-segment digits (BEEWATCH_Demo)
 #define SMOOTH_FONT
 
 #define SPI_FREQUENCY  40000000   // try 80000000 once the display works
