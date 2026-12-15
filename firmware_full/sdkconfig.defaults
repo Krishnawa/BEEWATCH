@@ -1,0 +1,92 @@
+# =============================================================================
+#  BEEWATCH MK-2 full firmware - chosen settings ("sdkconfig.defaults")
+# =============================================================================
+#  Only the settings we care about. Everything else stays at ESP-IDF's
+#  default. After changing this file run:  idf.py fullclean  (or delete
+#  "sdkconfig") so the new values are picked up.
+# =============================================================================
+
+# ---- Chip and flash ----------------------------------------------------------
+CONFIG_IDF_TARGET="esp32s3"
+CONFIG_APP_PROJECT_VER_FROM_CONFIG=y
+CONFIG_APP_PROJECT_VER="1.0.0"
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+# The 2 MB PSRAM inside the ESP32-S3FH4R2. LVGL screens live there.
+# IGNORE_NOTFOUND: still boot (with less memory) if it is not detected.
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_QUAD=y
+CONFIG_SPIRAM_IGNORE_NOTFOUND=y
+CONFIG_SPIRAM_USE_MALLOC=y
+
+# ---- Clock and power ---------------------------------------------------------
+# CPU runs at up to 240 MHz, and power management lowers it to 80 MHz and
+# naps the chip ("light sleep") whenever nothing is happening.
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+CONFIG_PM_ENABLE=y
+CONFIG_FREERTOS_USE_TICKLESS_IDLE=y
+CONFIG_FREERTOS_HZ=1000
+# The board has a 32.768 kHz crystal: accurate time while in deep sleep.
+# (If it does not start, ESP-IDF falls back to the internal oscillator.)
+CONFIG_RTC_CLK_SRC_EXT_CRYS=y
+# Waking from deep sleep: skip re-checking the app image (faster wake-up).
+CONFIG_BOOTLOADER_SKIP_VALIDATE_IN_DEEP_SLEEP=y
+
+# ---- Over-the-air updates ----------------------------------------------------
+# A new image must confirm itself, otherwise the next boot rolls back.
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+
+# ---- Crash reports -----------------------------------------------------------
+CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y
+
+# ---- USB serial console ------------------------------------------------------
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+# Do not nap while USB is plugged in, so "idf.py monitor" keeps working.
+CONFIG_USJ_NO_AUTO_LS_ON_CONNECTION=y
+
+# ---- Bluetooth LE (NimBLE stack, peripheral role only) ----------------------
+CONFIG_BT_ENABLED=y
+CONFIG_BT_NIMBLE_ENABLED=y
+CONFIG_BT_NIMBLE_MAX_CONNECTIONS=1
+CONFIG_BT_NIMBLE_ROLE_CENTRAL=n
+CONFIG_BT_NIMBLE_ROLE_OBSERVER=n
+CONFIG_BT_NIMBLE_ROLE_PERIPHERAL=y
+CONFIG_BT_NIMBLE_ROLE_BROADCASTER=y
+CONFIG_BT_NIMBLE_SVC_GAP_DEVICE_NAME="BEEWATCH"
+CONFIG_BT_NIMBLE_ATT_PREFERRED_MTU=247
+CONFIG_BT_CTRL_MODEM_SLEEP=y
+CONFIG_BT_CTRL_MODEM_SLEEP_MODE_1=y
+# Let the chip nap (light sleep) while Bluetooth is on, keeping the main
+# crystal running for the radio's timing (costs ~1 mA, works on every board).
+CONFIG_BT_CTRL_MAIN_XTAL_PU_DURING_LIGHT_SLEEP=y
+
+# ---- File system for the location log ---------------------------------------
+CONFIG_FATFS_LFN_HEAP=y
+
+# ---- Compiler ----------------------------------------------------------------
+# Optimise for size: the app must fit a 1.5 MB OTA slot with room to grow.
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y
+
+# ---- LVGL --------------------------------------------------------------------
+CONFIG_LV_COLOR_DEPTH_16=y
+CONFIG_LV_DEF_REFR_PERIOD=20
+# Use the normal heap (which includes PSRAM) instead of a fixed 64 KB pool.
+CONFIG_LV_USE_CLIB_MALLOC=y
+CONFIG_LV_USE_CLIB_STRING=y
+CONFIG_LV_USE_CLIB_SPRINTF=y
+CONFIG_LV_FONT_MONTSERRAT_12=y
+CONFIG_LV_FONT_MONTSERRAT_14=y
+CONFIG_LV_FONT_MONTSERRAT_16=y
+CONFIG_LV_FONT_MONTSERRAT_20=y
+CONFIG_LV_FONT_MONTSERRAT_24=y
+CONFIG_LV_FONT_MONTSERRAT_28=y
+CONFIG_LV_FONT_MONTSERRAT_36=y
+CONFIG_LV_FONT_MONTSERRAT_48=y
+CONFIG_LV_FONT_DEFAULT_MONTSERRAT_14=y
+CONFIG_LV_USE_CHART=y
+CONFIG_LV_USE_SCALE=y
+CONFIG_LV_USE_ARC=y
+CONFIG_LV_USE_LINE=y
+CONFIG_LV_USE_BAR=y
