@@ -70,6 +70,7 @@ static esp_lcd_panel_handle_t s_panel = NULL;
 static esp_lcd_panel_io_handle_t s_io = NULL;    /* raw command channel (sleep in/out) */   /* our handle to the GC9A01  */
 static uint8_t s_brightness = 0;                /* last brightness, percent  */
 static bool    s_on = false;                    /* is the screen on?         */
+static lv_display_t *s_disp = NULL;             /* LVGL's handle             */
 
 /* ---------------------------------------------------------------------------
  *  Backlight
@@ -259,6 +260,7 @@ esp_err_t display_init(void)
         },
     };
     lv_display_t *disp = lvgl_port_add_disp(&disp_cfg);
+    s_disp = disp;
     if (disp == NULL) {
         ESP_LOGE(TAG, "LVGL could not add the display (out of memory?)");
         return ESP_FAIL;
@@ -267,4 +269,20 @@ esp_err_t display_init(void)
     ESP_LOGI(TAG, "display ready: %dx%d, backlight still off",
              BOARD_LCD_WIDTH, BOARD_LCD_HEIGHT);
     return ESP_OK;
+}
+
+void display_set_rotation(uint8_t quarter_turns)
+{
+    if (s_disp == NULL) {
+        return;
+    }
+    /* esp_lvgl_port turns this into GC9A01 swap_xy / mirror commands (no
+     * software rotation, so it costs nothing per frame). The display is
+     * round and square (240x240), so every page fits in every rotation. */
+    static const lv_display_rotation_t R[4] = {
+        LV_DISPLAY_ROTATION_0, LV_DISPLAY_ROTATION_90,
+        LV_DISPLAY_ROTATION_180, LV_DISPLAY_ROTATION_270,
+    };
+    lv_display_set_rotation(s_disp, R[quarter_turns & 3]);
+    lv_obj_invalidate(lv_screen_active());
 }

@@ -109,6 +109,7 @@ static QueueHandle_t      s_queue;
 static esp_pm_lock_handle_t s_pm_lock;
 static volatile bool      s_playing;
 static volatile bool      s_muted;
+static volatile uint32_t  s_duty = BZ_DUTY_ON;
 
 static void tone_on(uint16_t hz)
 {
@@ -118,7 +119,7 @@ static void tone_on(uint16_t hz)
         return;
     }
     ledc_set_freq(BZ_MODE, BZ_TIMER, hz);
-    ledc_set_duty(BZ_MODE, BZ_CHANNEL, BZ_DUTY_ON);
+    ledc_set_duty(BZ_MODE, BZ_CHANNEL, s_duty);
     ledc_update_duty(BZ_MODE, BZ_CHANNEL);
 }
 
@@ -250,3 +251,13 @@ void buzzer_stop(void)
 
 bool buzzer_is_playing(void) { return s_playing; }
 void buzzer_set_muted(bool muted) { s_muted = muted; }
+
+void buzzer_set_volume(uint8_t percent)
+{
+    if (percent < 10) percent = 10;
+    if (percent > 100) percent = 100;
+    /* Loudness grows roughly with the square of the duty below 50 %, so a
+     * square curve makes the steps feel even. Minimum ~1 % duty. */
+    uint32_t d = (uint32_t)BZ_DUTY_ON * percent * percent / 10000u;
+    s_duty = d < 8 ? 8 : d;
+}

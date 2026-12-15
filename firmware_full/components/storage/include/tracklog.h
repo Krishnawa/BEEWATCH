@@ -28,7 +28,7 @@ typedef struct __attribute__((packed)) {
     int32_t  lat_e7;     /* latitude  x 10 000 000 (north positive)          */
     int32_t  lon_e7;     /* longitude x 10 000 000 (east positive)           */
     int16_t  alt_m;      /* altitude above mean sea level, metres            */
-    uint8_t  sats;       /* satellites used                                  */
+    uint8_t  sats;       /* satellites used; bit 7 set = GPS demo (simulated) */
     uint8_t  hdop_x10;   /* horizontal dilution of precision x 10 (smaller = better) */
 } track_point_t;
 

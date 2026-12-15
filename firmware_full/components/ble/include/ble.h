@@ -17,6 +17,8 @@
  *    LOG      notify       binary location-log records during a download
  *    EVENT    notify       text events from the watch: "FINDPHONE", "OTA OK"
  *    OTA      write        firmware image chunks
+ *    SKY      notify       binary satellite list (sky view), every 2 s
+ *    CONFIG   read/notify  JSON: every setting; change with "SET key value"
  * =============================================================================
  */
 #pragma once
@@ -41,6 +43,8 @@ typedef enum {
     BLE_EVT_TIME_SET,            /* clock / time zone set by phone  */
     BLE_EVT_MARK,                /* "log my position now"           */
     BLE_EVT_OTA_PROGRESS,        /* firmware update running         */
+    BLE_EVT_SETTINGS,            /* phone changed settings: apply   */
+    BLE_EVT_GPS_DEMO,            /* GPS demo switched on/off        */
 } ble_event_t;
 
 /** arg: text for NOTIFY/WEATHER, else NULL. Called from the BLE task. */
@@ -57,6 +61,9 @@ bool ble_is_advertising(void);
 
 /** Send a text event to the phone, e.g. "FINDPHONE". */
 void ble_send_event(const char *text);
+
+/** Push the settings JSON again (after they changed on the watch). */
+void ble_config_changed(void);
 
 /** Push a fresh STATUS now (otherwise every 2 s while subscribed). */
 void ble_status_changed(void);

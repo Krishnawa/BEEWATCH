@@ -1,5 +1,7 @@
 # Builds the BEEWATCH Android app on every push that changes android_app/.
-# Download the APK: GitHub -> Actions -> "Android app" -> newest run -> Artifacts.
+# Download the APK: GitHub -> Actions -> "Android app" -> newest run -> Artifacts
+# (or from the Releases page). Every build is signed with the same key
+# (app/beewatch-sideload.keystore), so a new APK installs over the old one.
 name: Android app
 
 on:
@@ -8,6 +10,7 @@ on:
       - "android_app/**"
       - ".github/workflows/android-app.yml"
   workflow_dispatch:
+  workflow_call:
 
 jobs:
   build:
@@ -22,11 +25,11 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
-      - name: Build debug APK
+      - name: Build APK
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon assembleDebug
+          ./gradlew --no-daemon assembleRelease
       - uses: actions/upload-artifact@v4
         with:
-          name: beewatch-app-debug
-          path: android_app/app/build/outputs/apk/debug/app-debug.apk
+          name: beewatch-app
+          path: android_app/app/build/outputs/apk/release/app-release.apk

@@ -51,6 +51,7 @@ typedef enum {
     APP_EVT_CHIME,
     APP_EVT_LOGGED,         /* a location point was saved */
     APP_EVT_OTA,
+    APP_EVT_SETTINGS,       /* settings changed (a = 1: by the phone) */
 } app_evt_type_t;
 
 typedef struct {
@@ -72,6 +73,11 @@ typedef struct {
 
 void app_get_weather(weather_t *out);
 void app_get_message(char *out, int len);
+
+/** Push every setting to the hardware: volume, rotation, raise-to-wake,
+ *  brightness, time zone, Bluetooth, GPS demo, and redraw the face.
+ *  Safe from the UI (the LVGL lock is recursive) and from the main loop. */
+void app_apply_settings(void);
 
 /** Why we started: power-on, button, raise, timer ... (for the About page). */
 const char *app_wake_reason(void);

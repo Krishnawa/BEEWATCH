@@ -1,0 +1,37 @@
+# Builds firmware_full on every push that changes it, in Espressif's own
+# ESP-IDF v6.1.1 image. Download: Actions -> "Firmware" -> newest run -> Artifacts.
+#   beewatch_full.bin      the app image: send it from the phone app (OTA)
+#                          or flash it at 0x20000 with esptool
+#   merged-binary.bin      bootloader + partitions + app in one file:
+#                          flash it at 0x0 on a blank or erased watch
+name: Firmware
+
+on:
+  push:
+    paths:
+      - "firmware_full/**"
+      - ".github/workflows/firmware.yml"
+  workflow_dispatch:
+  workflow_call:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: espressif/idf:v6.1.1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        shell: bash
+        run: |
+          . "$IDF_PATH/export.sh"
+          cd firmware_full
+          idf.py build
+          idf.py merge-bin || echo "merge-bin not available, skipping the merged image"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: beewatch-firmware
+          if-no-files-found: warn
+          path: |
+            firmware_full/build/beewatch_full.bin
+            firmware_full/build/merged-binary.bin
+            firmware_full/dependencies.lock

@@ -44,6 +44,11 @@ extern const ui_page_t page_level;
 extern const ui_page_t page_games;
 extern const ui_page_t page_settings;
 
+/* ---- face_adventure.c: the dash face, drawn inside page_face ---------- */
+void adv_build(lv_obj_t *layer);
+void adv_update(void);
+void page_face_refresh(void);
+
 /* ---- palette ---------------------------------------------------------------- */
 #define C_BG      0x000000
 #define C_CARD    0x14161C

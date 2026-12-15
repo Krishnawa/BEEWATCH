@@ -36,6 +36,9 @@ void settings_reset_defaults(void)
         .track_interval_s = 0,
         .height_cm        = 170,
         .weight_kg        = 65,
+        .volume           = 80,
+        .rotation         = 0,
+        .raise_sens       = 1,
     };
 }
 
@@ -86,14 +89,30 @@ esp_err_t settings_init(void)
     }
 
     settings_reset_defaults();
-    settings_t loaded;
-    if (storage_load_blob("settings", &loaded, sizeof(loaded)) == ESP_OK &&
-        loaded.version == SETTINGS_VERSION) {
-        s_settings = loaded;
-        ESP_LOGI(TAG, "settings loaded");
-    } else {
-        ESP_LOGI(TAG, "using default settings");
+    /* Load whatever was saved. An older, shorter struct (version 3) is
+     * copied over the defaults, so new fields keep their default values. */
+    nvs_handle_t h;
+    if (nvs_open(NS, NVS_READONLY, &h) == ESP_OK) {
+        uint8_t buf[sizeof(settings_t) + 16];
+        size_t got = sizeof(buf);
+        if (nvs_get_blob(h, "settings", buf, &got) == ESP_OK && got >= 24 &&
+            (buf[0] == SETTINGS_VERSION || buf[0] == 3)) {
+            uint8_t old = buf[0];
+            memcpy(&s_settings, buf, got < sizeof(s_settings) ? got : sizeof(s_settings));
+            s_settings.version = SETTINGS_VERSION;
+            if (old == 3) {
+                s_settings.volume = 80;       /* was a reserved byte */
+            }
+            ESP_LOGI(TAG, "settings loaded (v%u)", old);
+        } else {
+            ESP_LOGI(TAG, "using default settings");
+        }
+        nvs_close(h);
     }
+    if (s_settings.volume < 10 || s_settings.volume > 100) s_settings.volume = 80;
+    if (s_settings.face >= FACE_COUNT) s_settings.face = FACE_ANALOG;
+    s_settings.rotation &= 3;
+    if (s_settings.raise_sens > 2) s_settings.raise_sens = 1;
 
     memset(s_alarms, 0, sizeof(s_alarms));
     if (storage_load_blob("alarms", s_alarms, sizeof(s_alarms)) != ESP_OK) {

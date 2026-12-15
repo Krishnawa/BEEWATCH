@@ -17,6 +17,7 @@
 #include "logger.h"
 #include "ble.h"
 #include "app.h"
+#include "gnss.h"
 
 #include <stdlib.h>
 #include "esp_app_desc.h"
@@ -25,21 +26,23 @@
 #include "esp_timer.h"
 
 typedef enum {
-    S_BRIGHT, S_FACE, S_THEME, S_TIMEOUT, S_SLEEP, S_RAISE, S_SOUND, S_CHIME, S_24H,
-    S_TZ, S_BLE, S_GOAL, S_GPSSYNC, S_SYNC_NOW, S_RESET_STEPS, S_CLEAR_LOG, S_ABOUT, S_RESTART,
+    S_BRIGHT, S_FACE, S_THEME, S_ROTATE, S_TIMEOUT, S_SLEEP, S_RAISE, S_SOUND, S_VOLUME,
+    S_CHIME, S_24H, S_TZ, S_BLE, S_GOAL, S_GPSSYNC, S_SYNC_NOW, S_GPS_DEMO, S_RESET_STEPS,
+    S_CLEAR_LOG, S_ABOUT, S_RESTART,
     S_COUNT
 } item_t;
 
 static const char *NAMES[S_COUNT] = {
-    "Brightness", "Watch face", "Theme colour", "Screen timeout", "Deep sleep after",
-    "Raise to wake", "Sound", "Hourly chime", "24-hour clock", "Time zone", "Bluetooth",
-    "Step goal", "GPS clock sync", "Sync clock now", "Reset steps", "Clear location log",
-    "About", "Restart",
+    "Brightness", "Watch face", "Theme colour", "Rotate screen", "Screen timeout",
+    "Deep sleep after", "Raise to wake", "Sound", "Volume", "Hourly chime", "24-hour clock",
+    "Time zone", "Bluetooth", "Step goal", "GPS clock sync", "Sync clock now", "GPS demo",
+    "Reset steps", "Clear location log", "About", "Restart",
 };
 
 static const uint8_t  BRIGHT[]  = { 10, 25, 40, 60, 80, 100 };
 static const uint8_t  TIMEOUT[] = { 5, 8, 15, 30, 60 };
 static const uint16_t SLEEP[]   = { 0, 15, 30, 60, 300 };
+static const uint8_t  VOLUME[]  = { 10, 25, 40, 60, 80, 100 };
 #define N(a) (int)(sizeof(a) / sizeof(a[0]))
 
 static int s_sel;
@@ -68,12 +71,17 @@ static int find8(const uint8_t *arr, int n, uint8_t v)
 static void value_text(item_t i, char *out, size_t len)
 {
     settings_t *s = settings_get();
-    static const char *FACES[] = { "Analog", "Digital", "Hybrid" };
+    static const char *FACES[] = { "Analog", "Digital", "Hybrid", "Adventure" };
+    static const char *ROT[] = { "Normal", "90\xC2\xB0", "180\xC2\xB0", "270\xC2\xB0" };
+    static const char *SENS[] = { "Low", "Normal", "High" };
     static const char *THEMES[] = { "Honey", "Sky", "Mint", "Pink", "Violet", "Teal" };
     static const char *BLE[] = { "Off", "Auto", "Always on" };
     switch (i) {
     case S_BRIGHT:   snprintf(out, len, "%u %%", s->brightness); break;
-    case S_FACE:     snprintf(out, len, "%s", FACES[s->face % 3]); break;
+    case S_FACE:     snprintf(out, len, "%s", FACES[s->face % FACE_COUNT]); break;
+    case S_ROTATE:   snprintf(out, len, "%s", ROT[s->rotation & 3]); break;
+    case S_VOLUME:   snprintf(out, len, "%u %%", s->volume); break;
+    case S_GPS_DEMO: snprintf(out, len, "%s", gnss_is_simulation() ? "On" : "Off"); break;
     case S_THEME:    snprintf(out, len, "%s", THEMES[s->accent % 6]); break;
     case S_TIMEOUT:  snprintf(out, len, "%u s", s->screen_timeout_s); break;
     case S_SLEEP:
@@ -81,7 +89,10 @@ static void value_text(item_t i, char *out, size_t len)
         else if (s->deep_sleep_s < 60) snprintf(out, len, "%u s", s->deep_sleep_s);
         else snprintf(out, len, "%u min", s->deep_sleep_s / 60);
         break;
-    case S_RAISE:    snprintf(out, len, "%s", s->raise_to_wake ? "On" : "Off"); break;
+    case S_RAISE:
+        if (s->raise_to_wake) snprintf(out, len, "On, %s", SENS[s->raise_sens % 3]);
+        else                  snprintf(out, len, "Off");
+        break;
     case S_SOUND:    snprintf(out, len, "%s", s->muted ? "Muted" : "On"); break;
     case S_CHIME:    snprintf(out, len, "%s", s->hourly_chime ? "On" : "Off"); break;
     case S_24H:      snprintf(out, len, "%s", s->time_24h ? "24 h" : "12 h"); break;
@@ -117,7 +128,6 @@ static void change(void)
     switch ((item_t)s_sel) {
     case S_BRIGHT:
         s->brightness = BRIGHT[(find8(BRIGHT, N(BRIGHT), s->brightness) + 1) % N(BRIGHT)];
-        display_set_brightness(s->brightness);
         break;
     case S_FACE:    s->face = (uint8_t)((s->face + 1) % FACE_COUNT); break;
     case S_THEME:   s->accent = (uint8_t)((s->accent + 1) % 6); break;
@@ -130,22 +140,35 @@ static void change(void)
         s->deep_sleep_s = SLEEP[(i + 1) % N(SLEEP)];
         break;
     }
-    case S_RAISE:   s->raise_to_wake = !s->raise_to_wake; break;
-    case S_SOUND:   s->muted = !s->muted; buzzer_set_muted(s->muted); break;
+    case S_ROTATE:  s->rotation = (uint8_t)((s->rotation + 1) & 3); break;
+    case S_RAISE:   /* Off -> Low -> Normal -> High -> Off */
+        if (!s->raise_to_wake)       { s->raise_to_wake = true; s->raise_sens = 0; }
+        else if (s->raise_sens < 2)  { s->raise_sens++; }
+        else                         { s->raise_to_wake = false; s->raise_sens = 1; }
+        break;
+    case S_SOUND:   s->muted = !s->muted; break;
+    case S_VOLUME:
+        s->volume = VOLUME[(find8(VOLUME, N(VOLUME), s->volume) + 1) % N(VOLUME)];
+        buzzer_set_volume(s->volume);
+        buzzer_play(TUNE_CLICK);            /* hear the new loudness */
+        break;
+    case S_GPS_DEMO:
+        gnss_set_simulation(!gnss_is_simulation());
+        ui_toast(LV_SYMBOL_GPS, gnss_is_simulation() ? "Demo: open GPS or Adventure"
+                                                     : "Real GPS", C_HONEY);
+        ble_config_changed();
+        return;
     case S_CHIME:   s->hourly_chime = !s->hourly_chime; break;
     case S_24H:     s->time_24h = !s->time_24h; break;
     case S_TZ:
         s->tz_offset_min = (int16_t)(s->tz_offset_min + 30);
         if (s->tz_offset_min > 840) s->tz_offset_min = -720;
-        timekeeper_set_tz(s->tz_offset_min);
         break;
     case S_BLE:
         s->ble_mode = (uint8_t)((s->ble_mode + 1) % 3);
-        ble_set_advertising(s->ble_mode != BLE_MODE_OFF);
         break;
     case S_GOAL:
         s->step_goal = (uint16_t)(s->step_goal >= 20000 ? 4000 : s->step_goal + 1000);
-        activity_set_profile(s->step_goal, s->height_cm, s->weight_kg);
         break;
     case S_GPSSYNC: s->gps_daily_sync = !s->gps_daily_sync; break;
     case S_SYNC_NOW:
@@ -175,6 +198,7 @@ static void change(void)
         return;
     }
     settings_save();
+    app_apply_settings();          /* volume, rotation, brightness ... + tell the phone */
 }
 
 static bool button(button_id_t b, button_event_type_t t)

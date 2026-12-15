@@ -47,6 +47,9 @@ void ui_overlay_find(void);
 void ui_overlay_message(const char *text);
 void ui_overlay_close(void);
 
+/** Settings changed (face, theme, rotation...): redraw what depends on them. */
+void ui_refresh_settings(void);
+
 /** true while the current page needs the screen on (game, flashlight). */
 bool ui_wants_awake(void);
 

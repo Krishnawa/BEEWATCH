@@ -1,0 +1,41 @@
+# Publishes a GitHub release when a tag like v1.1.0 is pushed:
+#   git tag v1.1.0 && git push origin v1.1.0
+# The release gets the watch firmware (for the app's "Check GitHub" OTA
+# update) and the Android app. Text comes from .github/release-notes.md.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  firmware:
+    uses: ./.github/workflows/firmware.yml
+
+  app:
+    uses: ./.github/workflows/android-app.yml
+
+  publish:
+    needs: [firmware, app]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+      - name: Collect files
+        run: |
+          mkdir -p dist
+          cp out/beewatch-firmware/build/beewatch_full.bin dist/ 2>/dev/null || cp out/beewatch-firmware/beewatch_full.bin dist/
+          find out/beewatch-firmware -name merged-binary.bin -exec cp {} dist/beewatch_full_merged_0x0.bin \;
+          cp out/beewatch-app/*.apk dist/beewatch-app.apk
+          ls -l dist
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: BEEWATCH ${{ github.ref_name }}
+          body_path: .github/release-notes.md
+          files: dist/*

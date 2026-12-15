@@ -58,6 +58,12 @@ object WatchLink {
     val sync: StateFlow<String?> = _sync
     private val _ota = MutableStateFlow(-1)
     val otaProgress: StateFlow<Int> = _ota
+    private val _sky = MutableStateFlow<List<Satellite>>(emptyList())
+    /** Satellites the watch sees right now (while its GPS is on). */
+    val sky: StateFlow<List<Satellite>> = _sky
+    private val _config = MutableStateFlow(WatchConfig())
+    /** The watch's settings, as last reported. */
+    val config: StateFlow<WatchConfig> = _config
     private val _message = MutableStateFlow<String?>(null)
     /** Last thing worth telling the user ("Synced 12 new points"). */
     val message: StateFlow<String?> = _message
@@ -189,6 +195,7 @@ object WatchLink {
                 logEnd?.complete(-1)
                 otaAnswer?.complete("OTA FAIL")
                 _state.value = State.DISCONNECTED
+                _sky.value = emptyList()
                 if (wantConnected) {
                     scope.launch {
                         delay(2000)
@@ -216,6 +223,21 @@ object WatchLink {
 
         override fun onCharacteristicWrite(g: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) {
             pending?.complete(status)
+        }
+
+        override fun onCharacteristicRead(g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray, status: Int) {
+            if (status == 0) handleNotify(c.uuid, value)
+            pending?.complete(status)
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun onCharacteristicRead(g: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) {
+            if (Build.VERSION.SDK_INT < 33) {
+                @Suppress("DEPRECATION")
+                val v: ByteArray? = c.value
+                if (status == 0 && v != null) handleNotify(c.uuid, v)
+                pending?.complete(status)
+            }
         }
 
         override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray) {
@@ -295,6 +317,9 @@ object WatchLink {
         enableNotify(Protocol.STATUS)
         enableNotify(Protocol.LOG)
         enableNotify(Protocol.EVENT)
+        enableNotify(Protocol.SKY)          // firmware 1.1+; harmless if missing
+        enableNotify(Protocol.CONFIG)
+        ch(Protocol.CONFIG)?.let { c -> op { it.readCharacteristic(c) } }
         _state.value = State.CONNECTED
         syncTime()
         say("Connected")
@@ -304,6 +329,8 @@ object WatchLink {
     private fun handleNotify(uuid: java.util.UUID, value: ByteArray) {
         when (uuid) {
             Protocol.STATUS -> WatchStatus.parse(String(value))?.let { _status.value = it }
+            Protocol.SKY -> _sky.value = Satellite.parseList(value)
+            Protocol.CONFIG -> WatchConfig.parse(String(value))?.let { _config.value = it }
             Protocol.LOG -> when (val p = LogPacket.parse(value)) {
                 is LogPacket.Records -> {
                     synchronized(logBuffer) { logBuffer.addAll(p.points) }
@@ -342,6 +369,17 @@ object WatchLink {
         val now = System.currentTimeMillis()
         val tzMin = TimeZone.getDefault().getOffset(now) / 60000
         command("TIME ${now / 1000} $tzMin")
+    }
+
+    /** Change one watch setting ("SET key value"); the watch echoes CONFIG back. */
+    suspend fun setSetting(key: String, value: Int): Boolean {
+        _config.value = _config.value.with(key, value)        // show it right away
+        return command("SET $key $value")
+    }
+
+    suspend fun gpsDemo(on: Boolean): Boolean {
+        _config.value = _config.value.with("sim", if (on) 1 else 0)
+        return command(if (on) "SIM ON" else "SIM OFF")
     }
 
     suspend fun findWatch(on: Boolean) = command(if (on) "FIND" else "FIND STOP")
@@ -408,6 +446,11 @@ object WatchLink {
     /** Send a firmware file (beewatch_full.bin) to the watch. */
     suspend fun updateFirmware(uri: Uri): Boolean {
         val data = app.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return false
+        return updateFirmware(data)
+    }
+
+    /** Send a firmware image (already in memory) to the watch. */
+    suspend fun updateFirmware(data: ByteArray): Boolean {
         if (data.isEmpty() || data[0] != 0xE9.toByte()) {
             say("That is not an ESP32 firmware .bin file")
             return false

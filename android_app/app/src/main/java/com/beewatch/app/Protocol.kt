@@ -18,6 +18,8 @@ object Protocol {
     val LOG: UUID = uuid(0x0004)
     val EVENT: UUID = uuid(0x0005)
     val OTA: UUID = uuid(0x0006)
+    val SKY: UUID = uuid(0x0007)
+    val CONFIG: UUID = uuid(0x0008)
     val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
 
     const val DEVICE_NAME = "BEEWATCH"
@@ -30,9 +32,12 @@ data class TrackPoint(
     val lat: Double,
     val lon: Double,
     val altM: Int,
-    val sats: Int,
+    val sats: Int,          // raw byte: bit 7 = recorded in GPS demo mode
     val hdop: Float,
 ) {
+    val satCount get() = sats and 0x7F
+    val demo get() = (sats and 0x80) != 0
+
     fun toBytes(): ByteArray {
         val b = ByteBuffer.allocate(Protocol.RECORD_SIZE).order(ByteOrder.LITTLE_ENDIAN)
         b.putInt(utc.toInt())
@@ -99,6 +104,8 @@ data class WatchStatus(
     val trackIntervalS: Int = 0,
     val firmware: String = "",
     val otaPct: Int = -1,
+    val courseDeg: Int = 0,
+    val simulated: Boolean = false,
     val receivedAt: Long = 0,
 ) {
     val hasFix get() = gps >= 3
@@ -133,8 +140,66 @@ data class WatchStatus(
                 trackIntervalS = j.optInt("trk"),
                 firmware = j.optString("fw"),
                 otaPct = j.optInt("ota", -1),
+                courseDeg = j.optInt("crs"),
+                simulated = j.optInt("sim") != 0,
                 receivedAt = System.currentTimeMillis(),
             )
+        } catch (e: Exception) {
+            null
+        }
+    }
+}
+
+/** One satellite from the SKY characteristic. */
+data class Satellite(
+    val system: Int,        // 0 GPS, 1 GLONASS, 2 Galileo, 3 BeiDou, 4 QZSS, 5 SBAS
+    val prn: Int,
+    val elevation: Int,     // degrees above the horizon
+    val azimuth: Int,       // compass degrees
+    val snr: Int,           // dB-Hz, 0 = not heard
+    val used: Boolean,
+) {
+    val systemName get() = SYSTEMS.getOrElse(system) { "?" }
+
+    companion object {
+        val SYSTEMS = listOf("GPS", "GLONASS", "Galileo", "BeiDou", "QZSS", "SBAS")
+
+        /** [count][count x 7 bytes: sys, prn, elev, az lo, az hi, snr, used] */
+        fun parseList(d: ByteArray): List<Satellite> {
+            if (d.isEmpty()) return emptyList()
+            val n = minOf(d[0].toInt() and 0xFF, (d.size - 1) / 7)
+            return List(n) { i ->
+                val o = 1 + i * 7
+                Satellite(
+                    system = d[o].toInt() and 0xFF,
+                    prn = d[o + 1].toInt() and 0xFF,
+                    elevation = d[o + 2].toInt(),
+                    azimuth = (d[o + 3].toInt() and 0xFF) or ((d[o + 4].toInt() and 0xFF) shl 8),
+                    snr = d[o + 5].toInt() and 0xFF,
+                    used = d[o + 6].toInt() != 0,
+                )
+            }
+        }
+    }
+}
+
+/** Every watch setting (CONFIG JSON). Keys are the "SET key value" names. */
+data class WatchConfig(val values: Map<String, Int> = emptyMap()) {
+    operator fun get(key: String): Int = values[key] ?: DEFAULTS[key] ?: 0
+    fun with(key: String, v: Int) = WatchConfig(values + (key to v))
+    val known get() = values.isNotEmpty()
+
+    companion object {
+        val DEFAULTS = mapOf(
+            "bri" to 60, "face" to 0, "acc" to 0, "tmo" to 8, "dslp" to 60, "tz" to 330,
+            "ble" to 1, "raise" to 1, "rsens" to 1, "chime" to 0, "mute" to 0, "h24" to 1,
+            "gsync" to 1, "goal" to 8000, "trk" to 0, "hgt" to 170, "wgt" to 65, "vol" to 80,
+            "rot" to 0, "sim" to 0,
+        )
+
+        fun parse(text: String): WatchConfig? = try {
+            val j = JSONObject(text)
+            WatchConfig(j.keys().asSequence().associateWith { j.optInt(it) })
         } catch (e: Exception) {
             null
         }

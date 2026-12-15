@@ -52,6 +52,12 @@ void display_power(bool on);
 /** Brightness the screen returns to when display_power(true) is called. */
 void display_set_wake_brightness(uint8_t percent);
 
+/**
+ * Rotate the picture: 0 = normal, 1 = 90 deg, 2 = 180 deg (other wrist),
+ * 3 = 270 deg. Call with the LVGL lock held (from UI code it already is).
+ */
+void display_set_rotation(uint8_t quarter_turns);
+
 /** true if the screen is currently on. */
 bool display_is_on(void);
 

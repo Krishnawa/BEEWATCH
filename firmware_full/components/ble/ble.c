@@ -42,7 +42,7 @@ static const char *TAG = "ble";
 
 /* ---- UUIDs ---------------------------------------------------------------
  *  be0e000X-8a3c-4f1e-9b6a-6d2f3c5a7e10, X = 1 service, 2 status, 3 command,
- *  4 log, 5 event, 6 ota. NimBLE wants the 16 bytes in reverse order.
+ *  4 log, 5 event, 6 ota, 7 sky, 8 config. NimBLE wants the 16 bytes in reverse order.
  * ------------------------------------------------------------------------ */
 #define BEE_UUID(x) BLE_UUID128_INIT(0x10, 0x7e, 0x5a, 0x3c, 0x2f, 0x6d, 0x6a, 0x9b, \
                                      0x1e, 0x4f, 0x3c, 0x8a, (x), 0x00, 0x0e, 0xbe)
@@ -52,17 +52,19 @@ static const ble_uuid128_t UUID_CMD    = BEE_UUID(0x03);
 static const ble_uuid128_t UUID_LOG    = BEE_UUID(0x04);
 static const ble_uuid128_t UUID_EVENT  = BEE_UUID(0x05);
 static const ble_uuid128_t UUID_OTA    = BEE_UUID(0x06);
+static const ble_uuid128_t UUID_SKY    = BEE_UUID(0x07);
+static const ble_uuid128_t UUID_CFG    = BEE_UUID(0x08);
 
-static uint16_t h_status, h_log, h_event;      /* attribute handles */
+static uint16_t h_status, h_log, h_event, h_sky, h_cfg;   /* attribute handles */
 
 static ble_event_cb_t s_cb;
 static QueueHandle_t  s_cmd_q;
 static uint16_t s_conn = BLE_HS_CONN_HANDLE_NONE;
-static bool     s_sub_status, s_sub_log, s_sub_event;
+static bool     s_sub_status, s_sub_log, s_sub_event, s_sub_sky, s_sub_cfg;
 static bool     s_want_adv, s_adv;
 static uint8_t  s_own_addr_type;
 static uint16_t s_mtu = 23;
-static volatile bool s_status_dirty;
+static volatile bool s_status_dirty, s_cfg_dirty;
 
 /* log download state (ble_work task) */
 static bool     s_log_active;
@@ -92,12 +94,49 @@ static int build_status(char *out, size_t len)
         "{\"t\":%lld,\"tz\":%d,\"bat\":%u,\"mv\":%u,\"chg\":%d,"
         "\"gps\":%d,\"lat\":%.6f,\"lon\":%.6f,\"alt\":%.0f,\"spd\":%.1f,"
         "\"sats\":%u,\"view\":%u,\"hdop\":%.1f,\"steps\":%lu,"
-        "\"log\":%lu,\"trk\":%u,\"fw\":\"%s\",\"ota\":%d}",
+        "\"log\":%lu,\"trk\":%u,\"fw\":\"%s\",\"ota\":%d,\"crs\":%d,\"sim\":%d}",
         (long long)time(NULL), s->tz_offset_min, b.percent, b.mv, b.charging,
         (int)g.status, g.lat, g.lon, g.alt_m, g.speed_kmh,
         g.sats_used, g.sats_in_view, g.hdop, (unsigned long)a.steps_today,
         (unsigned long)tracklog_count(), s->track_interval_s, app->version,
-        ble_ota_percent());
+        ble_ota_percent(), (int)g.course_deg, g.simulated ? 1 : 0);
+}
+
+/* ---- CONFIG JSON: every setting, keys as used by "SET key value" ----------- */
+static int build_config(char *out, size_t len)
+{
+    settings_t *s = settings_get();
+    return snprintf(out, len,
+        "{\"bri\":%u,\"face\":%u,\"acc\":%u,\"tmo\":%u,\"dslp\":%u,\"tz\":%d,"
+        "\"ble\":%u,\"raise\":%d,\"rsens\":%u,\"chime\":%d,\"mute\":%d,\"h24\":%d,"
+        "\"gsync\":%d,\"goal\":%u,\"trk\":%u,\"hgt\":%u,\"wgt\":%u,\"vol\":%u,"
+        "\"rot\":%u,\"sim\":%d}",
+        s->brightness, s->face, s->accent, s->screen_timeout_s, s->deep_sleep_s,
+        s->tz_offset_min, s->ble_mode, s->raise_to_wake, s->raise_sens, s->hourly_chime,
+        s->muted, s->time_24h, s->gps_daily_sync, s->step_goal, s->track_interval_s,
+        s->height_cm, s->weight_kg, s->volume, s->rotation, gnss_is_simulation());
+}
+
+/* ---- SKY: [count][count x 7 bytes: sys, prn, elev, az lo, az hi, snr, used] */
+#define SKY_MAX 34
+static int build_sky(uint8_t *out)
+{
+    gnss_state_t g;
+    gnss_get(&g);
+    int n = g.nsats < SKY_MAX ? g.nsats : SKY_MAX;
+    out[0] = (uint8_t)n;
+    for (int i = 0; i < n; i++) {
+        const gnss_sat_t *s = &g.sats[i];
+        uint8_t *p = out + 1 + i * 7;
+        p[0] = s->sys;
+        p[1] = s->prn;
+        p[2] = (uint8_t)s->elev;
+        p[3] = (uint8_t)(s->az & 0xFF);
+        p[4] = (uint8_t)(s->az >> 8);
+        p[5] = s->snr;
+        p[6] = s->used ? 1 : 0;
+    }
+    return 1 + n * 7;
 }
 
 static int notify(uint16_t handle, const void *data, size_t len)
@@ -120,6 +159,7 @@ void ble_send_event(const char *text)
 }
 
 void ble_status_changed(void) { s_status_dirty = true; }
+void ble_config_changed(void) { s_cfg_dirty = true; }
 
 /* ---- GATT access callbacks ---------------------------------------------- */
 static int access_cb(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt *ctxt, void *arg)
@@ -147,8 +187,13 @@ static int access_cb(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt *
         ble_hs_mbuf_to_flat(ctxt->om, chunk, sizeof(chunk), &n);
         return ble_ota_write(chunk, n) == ESP_OK ? 0 : BLE_ATT_ERR_UNLIKELY;
     }
+    if (ble_uuid_cmp(uuid, &UUID_CFG.u) == 0 && ctxt->op == BLE_GATT_ACCESS_OP_READ_CHR) {
+        char buf[320];
+        int n = build_config(buf, sizeof(buf));
+        return os_mbuf_append(ctxt->om, buf, (uint16_t)n) == 0 ? 0 : BLE_ATT_ERR_INSUFFICIENT_RES;
+    }
     if (ctxt->op == BLE_GATT_ACCESS_OP_READ_CHR) {
-        return 0;                       /* LOG / EVENT: notify only, empty read */
+        return 0;                       /* LOG / EVENT / SKY: notify only, empty read */
     }
     return BLE_ATT_ERR_UNLIKELY;
 }
@@ -168,6 +213,10 @@ static const struct ble_gatt_svc_def s_services[] = {
               .flags = BLE_GATT_CHR_F_NOTIFY },
             { .uuid = &UUID_OTA.u, .access_cb = access_cb,
               .flags = BLE_GATT_CHR_F_WRITE },
+            { .uuid = &UUID_SKY.u, .access_cb = access_cb, .val_handle = &h_sky,
+              .flags = BLE_GATT_CHR_F_NOTIFY },
+            { .uuid = &UUID_CFG.u, .access_cb = access_cb, .val_handle = &h_cfg,
+              .flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_NOTIFY },
             { 0 }
         },
     },
@@ -236,7 +285,7 @@ static int gap_event(struct ble_gap_event *ev, void *arg)
     case BLE_GAP_EVENT_DISCONNECT:
         ESP_LOGI(TAG, "phone disconnected (reason %d)", ev->disconnect.reason);
         s_conn = BLE_HS_CONN_HANDLE_NONE;
-        s_sub_status = s_sub_log = s_sub_event = false;
+        s_sub_status = s_sub_log = s_sub_event = s_sub_sky = s_sub_cfg = false;
         s_log_active = false;
         s_mtu = 23;
         ble_ota_abort();
@@ -251,7 +300,10 @@ static int gap_event(struct ble_gap_event *ev, void *arg)
         if (ev->subscribe.attr_handle == h_status) s_sub_status = ev->subscribe.cur_notify;
         if (ev->subscribe.attr_handle == h_log)    s_sub_log    = ev->subscribe.cur_notify;
         if (ev->subscribe.attr_handle == h_event)  s_sub_event  = ev->subscribe.cur_notify;
+        if (ev->subscribe.attr_handle == h_sky)    s_sub_sky    = ev->subscribe.cur_notify;
+        if (ev->subscribe.attr_handle == h_cfg)    s_sub_cfg    = ev->subscribe.cur_notify;
         s_status_dirty = true;
+        s_cfg_dirty = true;
         break;
     case BLE_GAP_EVENT_MTU:
         s_mtu = ev->mtu.value;
@@ -284,6 +336,43 @@ static void host_task(void *param)
 }
 
 /* ---- Commands (ble_work task) -------------------------------------------- */
+#define CLAMP(v, lo, hi) ((v) < (lo) ? (lo) : (v) > (hi) ? (hi) : (v))
+
+/* "SET key value": change one setting. Returns false for unknown keys. */
+static bool apply_setting(const char *k, long v)
+{
+    settings_t *s = settings_get();
+    if      (!strcmp(k, "bri"))   s->brightness = (uint8_t)CLAMP(v, 5, 100);
+    else if (!strcmp(k, "face"))  s->face = (uint8_t)CLAMP(v, 0, FACE_COUNT - 1);
+    else if (!strcmp(k, "acc"))   s->accent = (uint8_t)CLAMP(v, 0, 5);
+    else if (!strcmp(k, "tmo"))   s->screen_timeout_s = (uint8_t)CLAMP(v, 3, 120);
+    else if (!strcmp(k, "dslp"))  s->deep_sleep_s = (uint16_t)CLAMP(v, 0, 3600);
+    else if (!strcmp(k, "tz")) {
+        s->tz_offset_min = (int16_t)CLAMP(v, -720, 840);
+        timekeeper_set_tz(s->tz_offset_min);
+    }
+    else if (!strcmp(k, "ble"))   s->ble_mode = (uint8_t)CLAMP(v, 0, 2);
+    else if (!strcmp(k, "raise")) s->raise_to_wake = v != 0;
+    else if (!strcmp(k, "rsens")) s->raise_sens = (uint8_t)CLAMP(v, 0, 2);
+    else if (!strcmp(k, "chime")) s->hourly_chime = v != 0;
+    else if (!strcmp(k, "mute"))  s->muted = v != 0;
+    else if (!strcmp(k, "h24"))   s->time_24h = v != 0;
+    else if (!strcmp(k, "gsync")) s->gps_daily_sync = v != 0;
+    else if (!strcmp(k, "goal"))  s->step_goal = (uint16_t)CLAMP(v, 1000, 50000);
+    else if (!strcmp(k, "trk")) {
+        long t = CLAMP(v, 0, 65535);
+        if (t > 0 && t < 10) t = 10;
+        s->track_interval_s = (uint16_t)t;
+        emit(BLE_EVT_TRACK_INTERVAL, NULL);
+    }
+    else if (!strcmp(k, "hgt"))   s->height_cm = (uint16_t)CLAMP(v, 100, 230);
+    else if (!strcmp(k, "wgt"))   s->weight_kg = (uint16_t)CLAMP(v, 25, 250);
+    else if (!strcmp(k, "vol"))   s->volume = (uint8_t)CLAMP(v, 10, 100);
+    else if (!strcmp(k, "rot"))   s->rotation = (uint8_t)(v & 3);
+    else return false;
+    return true;
+}
+
 static void run_command(char *c)
 {
     ESP_LOGI(TAG, "cmd: %s", c);
@@ -350,6 +439,23 @@ static void run_command(char *c)
         }
     } else if (strcmp(c, "OTA ABORT") == 0) {
         ble_ota_abort();
+    } else if (strncmp(c, "SET ", 4) == 0) {
+        char key[12] = "";
+        long v = 0;
+        if (sscanf(c + 4, "%11s %ld", key, &v) == 2 && apply_setting(key, v)) {
+            settings_save();
+            s_cfg_dirty = true;
+            s_status_dirty = true;
+            emit(BLE_EVT_SETTINGS, key);
+        } else {
+            ble_send_event("ERR bad setting");
+        }
+    } else if (strcmp(c, "GET CFG") == 0) {
+        s_cfg_dirty = true;
+    } else if (strcmp(c, "SIM ON") == 0 || strcmp(c, "SIM OFF") == 0) {
+        gnss_set_simulation(c[5] == 'N');
+        s_cfg_dirty = true;
+        emit(BLE_EVT_GPS_DEMO, NULL);
     } else if (strcmp(c, "REBOOT") == 0) {
         esp_restart();
     } else {
@@ -413,6 +519,26 @@ static void work_task(void *arg)
             last_status = now;
             s_status_dirty = false;
         }
+        static int64_t last_sky;
+        if (s_sub_sky && now - last_sky > 2000000) {
+            uint8_t sky[1 + SKY_MAX * 7];
+            int n = build_sky(sky);
+            if (n > (int)s_mtu - 3) {
+                n = 1 + (((int)s_mtu - 4) / 7) * 7;
+                sky[0] = (uint8_t)((n - 1) / 7);
+            }
+            notify(h_sky, sky, (size_t)n);
+            last_sky = now;
+        }
+        if (s_sub_cfg && s_cfg_dirty) {
+            char buf[320];
+            int n = build_config(buf, sizeof(buf));
+            if (n <= (int)s_mtu - 3 && notify(h_cfg, buf, (size_t)n) == 0) {
+                s_cfg_dirty = false;
+            } else if (n > (int)s_mtu - 3) {
+                s_cfg_dirty = false;    /* too small MTU: the app reads it instead */
+            }
+        }
         if (s_want_adv && !s_adv && s_conn == BLE_HS_CONN_HANDLE_NONE && ble_hs_synced()) {
             adv_start();
         }
@@ -445,7 +571,7 @@ esp_err_t ble_init(ble_event_cb_t cb)
     ble_svc_gap_device_name_set("BEEWATCH");
 
     nimble_port_freertos_init(host_task);
-    xTaskCreatePinnedToCore(work_task, "ble_work", 4096, NULL, 4, NULL, 0);
+    xTaskCreatePinnedToCore(work_task, "ble_work", 6144, NULL, 4, NULL, 0);
     return ESP_OK;
 }
 

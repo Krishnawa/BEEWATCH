@@ -12,13 +12,30 @@ android {
         applicationId = "com.beewatch.app"
         minSdk = 26          // Android 8.0
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
+    }
+
+    // One fixed key for every build (CI and Android Studio), so a new APK
+    // installs OVER the old one and your saved journeys stay. This key is
+    // public (it is in the repo): fine for installing on your own phone,
+    // but make a private one before publishing on Google Play.
+    signingConfigs {
+        create("sideload") {
+            storeFile = file("beewatch-sideload.keystore")
+            storePassword = "beewatch"
+            keyAlias = "beewatch"
+            keyPassword = "beewatch"
+        }
     }
 
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("sideload")
+        }
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("sideload")
         }
     }
     compileOptions {

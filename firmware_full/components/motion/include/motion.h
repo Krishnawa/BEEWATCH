@@ -88,6 +88,14 @@ void activity_reset_today(void);
 /** Arm the sensor for deep sleep: wake on movement, or sleep fully. */
 void motion_prepare_deep_sleep(bool wake_on_motion);
 
+/** Raise-to-wake sensitivity: 0 = low (big deliberate lift), 1 = normal,
+ *  2 = high (small lift wakes it). Also sets the deep-sleep motion threshold. */
+void motion_set_raise_sensitivity(uint8_t level);
+
+/** Screen rotation in quarter turns (0-3), same as display_set_rotation().
+ *  Pitch / roll (spirit level, tilt game) are turned to match the screen. */
+void motion_set_rotation(uint8_t quarter_turns);
+
 /** After waking from deep sleep by GPIO13: was it a raise-to-look? */
 bool motion_woke_by_raise(void);
 

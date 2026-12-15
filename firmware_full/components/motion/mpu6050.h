@@ -23,4 +23,4 @@ esp_err_t mpu_open(void);                       /* I2C bus + device */
 esp_err_t mpu_write(uint8_t reg, uint8_t val);
 esp_err_t mpu_read(uint8_t reg, uint8_t *buf, size_t n);
 esp_err_t mpu_configure_active(void);           /* 50 Hz, +-4 g, +-500 dps */
-esp_err_t mpu_configure_sleep(bool wake_on_motion);
+esp_err_t mpu_configure_sleep(bool wake_on_motion, uint8_t threshold);

@@ -162,6 +162,16 @@ static void step_detector(const motion_sample_t *m, int64_t now_ms)
 static float   s_face_hist[HIST];
 static int     s_face_i;
 static int64_t s_last_raise_ms, s_last_flick_ms;
+static uint8_t s_raise_sens = 1;               /* 0 low, 1 normal, 2 high */
+static uint8_t s_rot;                          /* screen quarter turns    */
+
+/* thresholds per sensitivity: face-up now, face-up before, deep-sleep MOT_THR */
+static const float   RAISE_UP[3]   = { 0.78f, 0.65f, 0.52f };
+static const float   RAISE_FROM[3] = { 0.15f, 0.25f, 0.38f };
+static const uint8_t WAKE_THR[3]   = { 20, 12, 7 };
+
+void motion_set_raise_sensitivity(uint8_t level) { s_raise_sens = level > 2 ? 2 : level; }
+void motion_set_rotation(uint8_t q)              { s_rot = q & 3; }
 
 static void gestures(const motion_sample_t *m, int64_t now_ms)
 {
@@ -177,7 +187,7 @@ static void gestures(const motion_sample_t *m, int64_t now_ms)
         }
     }
     float mag = sqrtf(m->ax * m->ax + m->ay * m->ay + m->az * m->az);
-    if (m->face_up > 0.65f && min_face < 0.25f && fabsf(mag - 1.0f) < 0.35f &&
+    if (m->face_up > RAISE_UP[s_raise_sens] && min_face < RAISE_FROM[s_raise_sens] && fabsf(mag - 1.0f) < 0.35f &&
         now_ms - s_last_raise_ms > 1500) {
         s_last_raise_ms = now_ms;
         emit(MOTION_EVT_RAISE);
@@ -221,6 +231,11 @@ static void motion_task(void *arg)
         m.gy = S16(10) / 65.5f;
         m.gz = S16(12) / 65.5f;
 #undef S16
+        /* Turn X/Y with the screen so "up" on the display stays "up". */
+        for (uint8_t q = 0; q < s_rot; q++) {
+            float t = m.ax; m.ax = -m.ay; m.ay = t;
+            t = m.gx; m.gx = -m.gy; m.gy = t;
+        }
         m.pitch = atan2f(m.ax, sqrtf(m.ay * m.ay + m.az * m.az)) * 57.2958f;
         m.roll  = atan2f(m.ay, sqrtf(m.ax * m.ax + m.az * m.az)) * 57.2958f;
         float axis = MOTION_FACE_AXIS == 0 ? m.ax : MOTION_FACE_AXIS == 1 ? m.ay : m.az;
@@ -327,7 +342,7 @@ void activity_get(activity_t *out)
 void motion_prepare_deep_sleep(bool wake_on_motion)
 {
     activity_save();
-    mpu_configure_sleep(wake_on_motion);
+    mpu_configure_sleep(wake_on_motion, WAKE_THR[s_raise_sens]);
 }
 
 bool motion_woke_by_raise(void)

@@ -150,7 +150,8 @@ static void update(void)
 
     char a[40], b[40];
     if (s_view == 0) {
-        lv_label_set_text(s_status, gnss_status_name(g.status));
+        if (g.simulated) lv_label_set_text_fmt(s_status, "DEMO %s", gnss_status_name(g.status));
+        else             lv_label_set_text(s_status, gnss_status_name(g.status));
         lv_obj_set_style_text_color(s_status, HEX(col), 0);
         if (fix || g.lat != 0) {
             fmt_coord(a, sizeof(a), g.lat, true);

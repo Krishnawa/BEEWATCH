@@ -64,6 +64,10 @@ void buzzer_stop(void);
 /** true while a tune is playing. */
 bool buzzer_is_playing(void);
 
+/** Loudness 10-100 %. Changes the PWM duty (50 % duty is the loudest a
+ *  buzzer gets), so quiet settings also save a little power. */
+void buzzer_set_volume(uint8_t percent);
+
 /** Mute everything except alarms, timers and find-my-watch. */
 void buzzer_set_muted(bool muted);
 

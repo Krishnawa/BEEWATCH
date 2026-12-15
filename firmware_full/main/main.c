@@ -140,6 +140,8 @@ static void on_ble(ble_event_t e, const char *arg)
     case BLE_EVT_TIME_SET:       app_post(APP_EVT_TIME_SYNCED, 2, 0); break;
     case BLE_EVT_MARK:           app_post(APP_EVT_MARK_POSITION, 0, 0); break;
     case BLE_EVT_OTA_PROGRESS:   app_post(APP_EVT_OTA, 0, 0); break;
+    case BLE_EVT_SETTINGS:       app_post(APP_EVT_SETTINGS, 1, 0); break;
+    case BLE_EVT_GPS_DEMO:       app_post(APP_EVT_SETTINGS, 2, 0); break;
     case BLE_EVT_WEATHER:
         parse_weather(arg);
         app_post(APP_EVT_WEATHER, 0, 0);
@@ -398,10 +400,42 @@ static void handle_event(const app_evt_t *e)
         buzzer_play(TUNE_CHIME);
         break;
 
+    case APP_EVT_SETTINGS:
+        app_apply_settings();
+        if (e->a == 2) {
+            toast(LV_SYMBOL_GPS, gnss_is_simulation() ? "GPS demo ON" : "GPS demo off", 0xFFB300);
+        } else if (e->a == 1) {
+            toast(LV_SYMBOL_SETTINGS, "Settings from phone", 0x38BDF8);
+        }
+        break;
+
     case APP_EVT_NEW_DAY:
     case APP_EVT_OTA:
         break;
     }
+}
+
+/* ---- settings -> hardware --------------------------------------------------- */
+void app_apply_settings(void)
+{
+    settings_t *st = settings_get();
+    buzzer_set_muted(st->muted);
+    buzzer_set_volume(st->volume);
+    timekeeper_set_tz(st->tz_offset_min);
+    activity_set_profile(st->step_goal, st->height_cm, st->weight_kg);
+    motion_set_raise_sensitivity(st->raise_sens);
+    motion_set_rotation(st->rotation);
+    display_set_wake_brightness(st->brightness);
+    if (display_is_on()) {
+        display_set_brightness(st->brightness);
+    }
+    if (st->ble_mode == BLE_MODE_OFF) {
+        ble_set_advertising(false);
+    } else if (st->ble_mode == BLE_MODE_ALWAYS || power_screen_is_on()) {
+        ble_set_advertising(true);
+    }
+    UI({ display_set_rotation(st->rotation); ui_refresh_settings(); });
+    ble_config_changed();
 }
 
 /* ---- app_main ---------------------------------------------------------------- */
@@ -424,6 +458,7 @@ void app_main(void)
     timekeeper_init(st->tz_offset_min);
     buzzer_init();
     buzzer_set_muted(st->muted);
+    buzzer_set_volume(st->volume);
     tracklog_init();
     clockapps_init();
 
@@ -435,6 +470,12 @@ void app_main(void)
         ESP_LOGE(TAG, "motion sensor unavailable");
     }
     activity_set_profile(st->step_goal, st->height_cm, st->weight_kg);
+    motion_set_raise_sensitivity(st->raise_sens);
+    motion_set_rotation(st->rotation);
+    if (lvgl_port_lock(0)) {
+        display_set_rotation(st->rotation);
+        lvgl_port_unlock();
+    }
     battery_init(on_battery);
     gnss_init(on_gnss);
     ble_init(on_ble);          /* mode "Off" simply never advertises */

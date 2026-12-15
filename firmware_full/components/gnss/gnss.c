@@ -35,6 +35,7 @@
  */
 #include "gnss.h"
 #include "nmea.h"
+#include "gnss_sim.h"
 #include "board_pins.h"
 #include "timekeeper.h"
 
@@ -82,6 +83,7 @@ static int64_t  s_sent_us, s_send_after_us;
 static bool     s_off_when_done;
 static char     s_raw[40];
 static volatile bool s_raw_pending;
+static volatile bool s_sim;             /* GPS demo mode */
 
 static void IRAM_ATTR pps_isr(void *arg)
 {
@@ -177,6 +179,19 @@ static void finish_power_off(void)
     emit(GNSS_EVT_POWER);
 }
 
+static void sim_stop_state(void)
+{
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    bool had_fix = s_st.status >= GNSS_FIX_2D;
+    s_st.status = GNSS_OFF;
+    s_st.simulated = false;
+    s_st.nsats = s_st.sats_used = s_st.sats_in_view = 0;
+    s_st.speed_kmh = 0;
+    xSemaphoreGive(s_lock);
+    if (had_fix) emit(GNSS_EVT_FIX_LOST);
+    emit(GNSS_EVT_POWER);
+}
+
 static void handle_reply(const char *line)
 {
     xSemaphoreTake(s_lock, portMAX_DELAY);
@@ -254,9 +269,46 @@ static void gnss_task(void *arg)
     bool powered = false;
     int64_t last_second = esp_timer_get_time();
 
+    bool sim_running = false;
+    uint32_t sim_t = 0;
+
     while (true) {
+        /* --- GPS demo: pretend data, real receiver stays off --- */
+        if (s_sim && !powered) {
+            bool want_sim = s_users != 0;
+            if (want_sim && !sim_running) {
+                gnss_sim_start(s_hint_lat, s_hint_lon, s_hint_alt, s_hint_ok);
+                sim_running = true;
+                sim_t = 0;
+                xSemaphoreTake(s_lock, portMAX_DELAY);
+                s_st.on_seconds = 0;
+                s_st.ttff_s = -1;
+                xSemaphoreGive(s_lock);
+                emit(GNSS_EVT_POWER);
+            }
+            if (!want_sim && sim_running) {
+                sim_running = false;
+                sim_stop_state();
+            }
+            if (sim_running) {
+                xSemaphoreTake(s_lock, portMAX_DELAY);
+                gnss_status_t before = s_st.status;
+                gnss_sim_step(&s_st, sim_t);
+                s_st.on_seconds = sim_t++;
+                gnss_status_t after = s_st.status;
+                xSemaphoreGive(s_lock);
+                if (before < GNSS_FIX_2D && after >= GNSS_FIX_2D) emit(GNSS_EVT_FIX);
+            }
+            vTaskDelay(pdMS_TO_TICKS(1000));
+            continue;
+        }
+        if (sim_running) {                     /* demo switched off */
+            sim_running = false;
+            sim_stop_state();
+        }
+
         /* --- power decisions --- */
-        bool want = s_users != 0;
+        bool want = s_users != 0 && !s_sim;   /* demo on: real one powers off */
         if (want && !powered && !s_off_when_done) {
             power_on();
             powered = true;
@@ -394,6 +446,14 @@ void gnss_request(gnss_user_t user, bool on)
         xSemaphoreGive(s_lock);
     }
 }
+
+void gnss_set_simulation(bool on)
+{
+    s_sim = on;
+    ESP_LOGI(TAG, "GPS demo %s", on ? "ON" : "off");
+}
+
+bool gnss_is_simulation(void) { return s_sim; }
 
 void gnss_get(gnss_state_t *out)
 {

@@ -136,7 +136,7 @@ static bool deep_sleep_allowed(void)
     if (alarm_is_ringing())                 return false;
     gnss_state_t g;
     gnss_get(&g);
-    if (g.users & ~(GNSS_USER_SCREEN))      return false;   /* phone / sync job */
+    if (g.users & ~(GNSS_USER_SCREEN | GNSS_USER_FACE)) return false;  /* phone / sync job */
     return true;
 }
 
@@ -145,7 +145,7 @@ void power_deep_sleep_now(bool allow_motion_wake)
     ESP_LOGI(TAG, "entering deep sleep");
     power_screen(false);
     ble_set_advertising(false);
-    gnss_request(0x1F, false);              /* everyone: GNSS off */
+    gnss_request(0xFF, false);              /* everyone: GNSS off */
     battery_save();
     motion_prepare_deep_sleep(allow_motion_wake);
 

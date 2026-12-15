@@ -104,7 +104,8 @@ static void save_point(const gnss_state_t *g)
         .lat_e7 = (int32_t)lround(g->lat * 1e7),
         .lon_e7 = (int32_t)lround(g->lon * 1e7),
         .alt_m = (int16_t)lroundf(g->alt_m),
-        .sats = g->sats_used,
+        /* bit 7 marks points from the GPS demo, so the app can tell them apart */
+        .sats = (uint8_t)((g->sats_used & 0x7F) | (g->simulated ? 0x80 : 0)),
         .hdop_x10 = (uint8_t)fminf(g->hdop * 10.0f, 255.0f),
     };
     if (tracklog_append(&p) == ESP_OK) {

@@ -28,9 +28,9 @@
 extern "C" {
 #endif
 
-#define SETTINGS_VERSION  3
+#define SETTINGS_VERSION  4
 
-typedef enum { FACE_ANALOG = 0, FACE_DIGITAL, FACE_HYBRID, FACE_COUNT } face_t;
+typedef enum { FACE_ANALOG = 0, FACE_DIGITAL, FACE_HYBRID, FACE_ADVENTURE, FACE_COUNT } face_t;
 typedef enum { BLE_MODE_OFF = 0, BLE_MODE_AUTO, BLE_MODE_ALWAYS } ble_mode_t;
 
 typedef struct {
@@ -47,11 +47,15 @@ typedef struct {
     bool     muted;
     bool     time_24h;
     bool     gps_daily_sync;     /* switch GNSS on once a day to fix the clock */
-    uint8_t  reserved;
+    uint8_t  volume;             /* buzzer loudness, percent (10-100)          */
     uint16_t step_goal;
     uint16_t track_interval_s;   /* location logging interval; 0 = off         */
     uint16_t height_cm;          /* for stride length / distance               */
     uint16_t weight_kg;          /* for calories                               */
+    /* ---- added in version 4 (older saved settings get defaults here) ---- */
+    uint8_t  rotation;           /* screen rotation, quarter turns 0-3         */
+    uint8_t  raise_sens;         /* raise-to-wake: 0 low, 1 normal, 2 high     */
+    uint8_t  spare[6];           /* room for new settings without a reset      */
 } settings_t;
 
 #define ALARM_COUNT 4

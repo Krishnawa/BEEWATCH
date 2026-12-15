@@ -36,7 +36,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.beewatch.app.Updater
 import com.beewatch.app.WatchLink
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.mutableIntStateOf
 import java.text.DateFormat
 import java.util.Date
 
@@ -52,6 +55,8 @@ fun ToolsScreen() {
     val connected = state == WatchLink.State.CONNECTED
     var confirm by remember { mutableStateOf<String?>(null) }
     var raw by remember { mutableStateOf("") }
+    var release by remember { mutableStateOf<Updater.Release?>(null) }
+    var dl by remember { mutableIntStateOf(-1) }
 
     val pickBin = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) WatchLink.launch { WatchLink.updateFirmware(uri) }
@@ -95,15 +100,56 @@ fun ToolsScreen() {
             }
         }
 
-        Section("Firmware update", "Pick firmware_full/build/beewatch_full.bin. The watch keeps the old version if anything goes wrong.") {
+        Section("Updates", "Watch firmware goes over Bluetooth (OTA). If anything goes wrong the watch keeps its old version.") {
+            val ctx = LocalContext.current
+            val appVersion = remember {
+                try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "?" } catch (e: Exception) { "?" }
+            }
+            Text("Watch firmware: ${st?.firmware?.ifEmpty { "?" } ?: "not connected"}     App: $appVersion",
+                color = Muted, fontSize = 12.sp)
             if (ota >= 0) {
-                Text("Sending... $ota %", color = Honey)
-                LinearProgressIndicator(progress = { ota / 100f }, modifier = Modifier.fillMaxWidth())
+                Text("Sending to the watch... $ota %", color = Honey)
+                LinearProgressIndicator(progress = { ota / 100f }, modifier = Modifier.fillMaxWidth(), color = Honey)
+            } else if (dl >= 0) {
+                Text("Downloading firmware... $dl %", color = Sky)
+                LinearProgressIndicator(progress = { dl / 100f }, modifier = Modifier.fillMaxWidth(), color = Sky)
             } else {
-                Button(enabled = connected, onClick = { pickBin.launch(arrayOf("application/octet-stream", "*/*")) }) {
-                    Text("Choose .bin file")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = {
+                        WatchLink.launch {
+                            val r = Updater.latest()
+                            release = r
+                            if (r == null) WatchLink.say("Could not reach GitHub")
+                        }
+                    }) { Text("Check GitHub") }
+                    OutlinedButton(enabled = connected, onClick = { pickBin.launch(arrayOf("application/octet-stream", "*/*")) }) {
+                        Text("Choose .bin file")
+                    }
                 }
-                st?.let { Text("Watch firmware: ${it.firmware}", color = Muted, fontSize = 12.sp) }
+                release?.let { r ->
+                    val fwNew = st?.firmware?.let { Updater.newer(r.version, it) } ?: false
+                    val appNew = Updater.newer(r.version, appVersion)
+                    Text("Latest release: ${r.tag}", fontWeight = FontWeight.SemiBold)
+                    if (r.firmwareUrl != null) {
+                        Button(
+                            enabled = connected,
+                            colors = ButtonDefaults.buttonColors(containerColor = if (fwNew) Good else CardBg),
+                            onClick = {
+                                WatchLink.launch {
+                                    dl = 0
+                                    val bin = Updater.download(r.firmwareUrl) { dl = it }
+                                    dl = -1
+                                    if (bin == null) WatchLink.say("Download failed") else WatchLink.updateFirmware(bin)
+                                }
+                            },
+                        ) { Text(if (fwNew) "Update watch to ${r.version}" else "Re-install ${r.version} on the watch") }
+                    }
+                    if (r.apkUrl != null) {
+                        OutlinedButton(onClick = {
+                            ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(r.apkUrl)))
+                        }) { Text(if (appNew) "Download app ${r.version}" else "App is up to date (download again)") }
+                    }
+                }
             }
         }
 
@@ -129,7 +175,7 @@ fun ToolsScreen() {
         }
 
         Text(
-            "BEEWATCH app 1.0  -  map data (c) OpenStreetMap contributors  -  weather by Open-Meteo.com",
+            "BEEWATCH app  -  map data (c) OpenStreetMap contributors  -  weather by Open-Meteo.com",
             color = Muted, fontSize = 11.sp,
         )
     }
@@ -151,7 +197,7 @@ fun ToolsScreen() {
 }
 
 @Composable
-private fun Section(title: String, help: String?, content: @Composable () -> Unit) {
+fun Section(title: String, help: String?, content: @Composable () -> Unit) {
     Card(
         colors = CardDefaults.cardColors(containerColor = CardBg), shape = RoundedCornerShape(22.dp),
         modifier = Modifier.fillMaxWidth(),

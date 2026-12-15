@@ -1,12 +1,14 @@
 /*
  * =============================================================================
- *  page_face.c  -  the watch faces: ANALOG, DIGITAL and HYBRID
+ *  page_face.c  -  the watch faces: ANALOG, DIGITAL, HYBRID and ADVENTURE
  * =============================================================================
  *  BTN2 short : next face style (remembered in Settings)
  *  BTN2 long  : flashlight (white screen, full brightness) on/off
  *
  *  Around the edge: the step-goal ring (accent colour, fills up as you walk).
  *  Top: Bluetooth / GPS / alarm icons. Bottom: steps, battery, weather.
+ *  ADVENTURE is a dashboard of its own (face_adventure.c) and keeps the GPS
+ *  on while it is showing.
  * =============================================================================
  */
 #include "ui_priv.h"
@@ -31,7 +33,8 @@ static const char *MONTHS[] = { "JAN", "FEB", "MAR", "APR", "MAY", "JUN",
 static lv_obj_t *s_scr;
 static lv_obj_t *s_steps_ring, *s_bat_ring;
 static lv_obj_t *s_icons;                       /* status icon row */
-static lv_obj_t *s_analog, *s_digital;          /* the two layers  */
+static lv_obj_t *s_analog, *s_digital, *s_adv;   /* the layers      */
+static bool      s_shown;                        /* page visible    */
 /* analog */
 static lv_obj_t *s_hand_h, *s_hand_m, *s_hand_s, *s_date_a, *s_info_l, *s_info_r, *s_info_b;
 static lv_point_precise_t s_pts_h[2], s_pts_m[2], s_pts_s[2];
@@ -157,6 +160,8 @@ static void build(lv_obj_t *scr)
     build_analog(s_analog);
     s_digital = make_layer(scr);
     build_digital(s_digital);
+    s_adv = make_layer(scr);
+    adv_build(s_adv);
 
     s_icons = ui_label(scr, F14, C_MUTED, 0, -100, "");
     lv_label_set_recolor(s_icons, true);
@@ -170,13 +175,15 @@ static void apply_style(void)
 {
     uint8_t f = settings_get()->face;
     bool digital = (f == FACE_DIGITAL);
-    if (digital) {
-        lv_obj_set_hidden(s_analog, true);
-        lv_obj_set_hidden(s_digital, false);
-    } else {
-        lv_obj_set_hidden(s_analog, false);
-        lv_obj_set_hidden(s_digital, true);
-    }
+    bool adv = (f == FACE_ADVENTURE);
+    lv_obj_set_hidden(s_analog, digital || adv);
+    lv_obj_set_hidden(s_digital, !digital);
+    lv_obj_set_hidden(s_adv, !adv);
+    lv_obj_set_hidden(s_steps_ring, adv);
+    lv_obj_set_hidden(s_bat_ring, adv);
+    lv_obj_set_hidden(s_icons, adv);
+    /* the adventure dash needs live GPS, the others do not */
+    gnss_request(GNSS_USER_FACE, adv && s_shown);
     bool hybrid = (f == FACE_HYBRID);
     if (hybrid) {
         lv_obj_set_hidden(s_hybrid_time, false);
@@ -192,7 +199,10 @@ static void apply_style(void)
     lv_obj_set_style_text_color(s_date_a, HEX(ui_accent()), 0);
 }
 
-static void enter(void) { apply_style(); }
+static void enter(void) { s_shown = true; apply_style(); }
+
+/* Settings or the phone changed the face / theme while we are showing. */
+void page_face_refresh(void) { if (s_adv) apply_style(); }
 
 static void update(void)
 {
@@ -232,6 +242,10 @@ static void update(void)
     lv_label_set_text(s_icons, icons);
 
     char buf[48];
+    if (st->face == FACE_ADVENTURE) {
+        adv_update();
+        return;
+    }
     if (st->face != FACE_DIGITAL) {
         float sec = (float)t.tm_sec + (float)ms / 1000.0f;
         float min = (float)t.tm_min + sec / 60.0f;
@@ -309,6 +323,8 @@ static bool button(button_id_t b, button_event_type_t t)
 
 static void leave(void)
 {
+    s_shown = false;
+    gnss_request(GNSS_USER_FACE, false);
     if (s_light && flashlight_on()) {
         lv_obj_set_hidden(s_light, true);
         display_set_brightness(s_saved_brightness);

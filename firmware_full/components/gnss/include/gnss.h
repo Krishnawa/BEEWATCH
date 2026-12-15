@@ -40,6 +40,7 @@ typedef enum {
     GNSS_USER_TIMESYNC= 1 << 2,   /* daily clock sync                 */
     GNSS_USER_PHONE   = 1 << 3,   /* the phone app asked for live GPS */
     GNSS_USER_GAME    = 1 << 4,
+    GNSS_USER_FACE    = 1 << 5,   /* adventure watch face is showing  */
 } gnss_user_t;
 
 typedef enum {
@@ -82,6 +83,7 @@ typedef struct {
     time_t   fix_utc;            /* UTC of the last valid fix         */
     uint8_t  users;              /* gnss_user_t bits                  */
     char     last_reply[32];     /* last "[XXX] Done" style answer    */
+    bool     simulated;          /* data comes from the GPS demo      */
 } gnss_state_t;
 
 typedef enum {
@@ -107,6 +109,11 @@ bool gnss_has_fix(void);
 
 /** Send a raw command such as "@GCD" (cold start). For experiments. */
 void gnss_send_raw(const char *cmd);
+
+/** GPS demo: pretend data instead of the receiver (for testing indoors).
+ *  Only produces data while someone requests the GNSS, like the real one. */
+void gnss_set_simulation(bool on);
+bool gnss_is_simulation(void);
 
 /** Remember a position for a faster next start (e.g. from the phone). */
 void gnss_set_hint_position(double lat, double lon, float alt_m);

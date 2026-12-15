@@ -75,7 +75,7 @@ esp_err_t mpu_configure_active(void)
     return mpu_read(MPU_INT_STATUS, &junk, 1);         /* release the INT pin     */
 }
 
-esp_err_t mpu_configure_sleep(bool wake_on_motion)
+esp_err_t mpu_configure_sleep(bool wake_on_motion, uint8_t threshold)
 {
     if (!wake_on_motion) {
         mpu_write(MPU_INT_ENABLE, 0x00);
@@ -85,7 +85,7 @@ esp_err_t mpu_configure_sleep(bool wake_on_motion)
      * acceleration only, and raises INT if it changed by more than the
      * threshold. About 10 uA. */
     mpu_write(MPU_ACCEL_CONFIG, 0x09);                 /* +-4 g, high-pass 5 Hz   */
-    mpu_write(MPU_MOT_THR, 12);                        /* 12 x 2 mg = 24 mg       */
+    mpu_write(MPU_MOT_THR, threshold);                 /* x 2 mg (12 = 24 mg)     */
     mpu_write(MPU_MOT_DUR, 1);
     mpu_write(MPU_INT_PIN_CFG, INT_PIN_CFG_VALUE);
     mpu_write(MPU_INT_ENABLE, 0x40);                   /* motion interrupt        */

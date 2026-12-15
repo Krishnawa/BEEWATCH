@@ -391,3 +391,11 @@ void ui_overlay_close(void)
         s_ovl_ring = NULL;
     }
 }
+
+void ui_refresh_settings(void)
+{
+    page_face_refresh();
+    if (s_cur >= 0 && PAGES[s_cur]->update) {
+        PAGES[s_cur]->update();
+    }
+}
