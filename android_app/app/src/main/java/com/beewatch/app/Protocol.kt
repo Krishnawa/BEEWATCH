@@ -20,6 +20,7 @@ object Protocol {
     val OTA: UUID = uuid(0x0006)
     val SKY: UUID = uuid(0x0007)
     val CONFIG: UUID = uuid(0x0008)
+    val POWER: UUID = uuid(0x0009)
     val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
 
     const val DEVICE_NAME = "BEEWATCH"
@@ -194,7 +195,7 @@ data class WatchConfig(val values: Map<String, Int> = emptyMap()) {
             "bri" to 60, "face" to 0, "acc" to 0, "tmo" to 8, "dslp" to 60, "tz" to 330,
             "ble" to 1, "raise" to 1, "rsens" to 1, "chime" to 0, "mute" to 0, "h24" to 1,
             "gsync" to 1, "goal" to 8000, "trk" to 0, "hgt" to 170, "wgt" to 65, "vol" to 80,
-            "rot" to 0, "sim" to 0,
+            "rot" to 0, "sim" to 0, "pwr" to 0,
         )
 
         fun parse(text: String): WatchConfig? = try {
@@ -205,3 +206,49 @@ data class WatchConfig(val values: Map<String, Int> = emptyMap()) {
         }
     }
 }
+
+/** One battery reading from the watch's history (8 bytes). */
+data class BatteryPoint(val utc: Long, val mv: Int, val percent: Int, val charging: Boolean) {
+    fun toBytes(): ByteArray = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).apply {
+        putInt(utc.toInt()); putShort(mv.toShort()); put(percent.toByte()); put(if (charging) 1 else 0)
+    }.array()
+
+    companion object {
+        fun from(b: ByteBuffer) = BatteryPoint(
+            b.int.toLong() and 0xFFFFFFFFL, b.short.toInt() and 0xFFFF,
+            b.get().toInt() and 0xFF, b.get().toInt() != 0,
+        )
+    }
+}
+
+/** Seconds spent in each state on one day (power_day_t, 40 bytes). */
+data class PowerDay(
+    val day: Long,          // local days since 1970
+    val screenS: Long, val briSum: Long, val awakeS: Long, val deepS: Long,
+    val gpsS: Long, val bleS: Long, val advS: Long, val buzzS: Long,
+    val wakes: Int, val mode: Int,
+) {
+    val avgBrightness get() = if (screenS > 0) (briSum / screenS).toInt() else 0
+    val trackedS get() = screenS + awakeS + deepS
+
+    companion object {
+        fun from(b: ByteBuffer): PowerDay {
+            fun u() = b.int.toLong() and 0xFFFFFFFFL
+            val d = u(); val scr = u(); val bri = u(); val awk = u(); val dsl = u()
+            val gps = u(); val ble = u(); val adv = u(); val buz = u()
+            val wakes = b.short.toInt() and 0xFFFF
+            val mode = b.get().toInt() and 0xFF
+            b.get()
+            return PowerDay(d, scr, bri, awk, dsl, gps, ble, adv, buz, wakes, mode)
+        }
+    }
+}
+
+/** The answer to "POWER": usage per day + battery history + current state. */
+data class PowerReport(
+    val days: List<PowerDay>,           // [0] = today
+    val history: List<BatteryPoint>,
+    val mode: Int, val percent: Int, val charging: Boolean, val mv: Int,
+    val hoursLeft: Int, val drainPctPerH: Double,
+    val receivedAt: Long = System.currentTimeMillis(),
+)

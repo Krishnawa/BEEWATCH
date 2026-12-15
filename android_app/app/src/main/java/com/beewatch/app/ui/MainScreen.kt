@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Route
 import androidx.compose.material.icons.filled.SatelliteAlt
@@ -53,15 +54,17 @@ fun MainScreen(permissionsOk: Boolean, askPermissions: () -> Unit) {
         snackbarHost = { SnackbarHost(snack) },
         bottomBar = {
             NavigationBar(containerColor = CardBg) {
-                NavigationBarItem(selected = tab == 0, onClick = { tab = 0 },
+                NavigationBarItem(selected = tab == 0, onClick = { tab = 0 }, alwaysShowLabel = false,
                     icon = { Icon(Icons.Filled.Watch, null) }, label = { Text("Watch") })
-                NavigationBarItem(selected = tab == 1, onClick = { tab = 1 },
+                NavigationBarItem(selected = tab == 1, onClick = { tab = 1 }, alwaysShowLabel = false,
                     icon = { Icon(Icons.Filled.Route, null) }, label = { Text("Journeys") })
-                NavigationBarItem(selected = tab == 2, onClick = { tab = 2 },
+                NavigationBarItem(selected = tab == 2, onClick = { tab = 2 }, alwaysShowLabel = false,
                     icon = { Icon(Icons.Filled.SatelliteAlt, null) }, label = { Text("Sky") })
-                NavigationBarItem(selected = tab == 3, onClick = { tab = 3 },
+                NavigationBarItem(selected = tab == 3, onClick = { tab = 3 }, alwaysShowLabel = false,
+                    icon = { Icon(Icons.Filled.BatteryChargingFull, null) }, label = { Text("Battery") })
+                NavigationBarItem(selected = tab == 4, onClick = { tab = 4 }, alwaysShowLabel = false,
                     icon = { Icon(Icons.Filled.Settings, null) }, label = { Text("Settings") })
-                NavigationBarItem(selected = tab == 4, onClick = { tab = 4 },
+                NavigationBarItem(selected = tab == 5, onClick = { tab = 5 }, alwaysShowLabel = false,
                     icon = { Icon(Icons.Filled.Build, null) }, label = { Text("Tools") })
             }
         },
@@ -79,7 +82,8 @@ fun MainScreen(permissionsOk: Boolean, askPermissions: () -> Unit) {
                     0 -> WatchScreen(onOpenMap = { tab = 1 })
                     1 -> JourneysScreen()
                     2 -> SkyScreen()
-                    3 -> SettingsScreen()
+                    3 -> BatteryScreen()
+                    4 -> SettingsScreen()
                     else -> ToolsScreen()
                 }
             }

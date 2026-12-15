@@ -10,10 +10,11 @@ plan (ESP-IDF + LVGL)"). ✅ = in this firmware, 🔜 = not yet, with the reason
 - ✅ Deep sleep with button / motion / timer wake-up; light sleep while dark
 - ✅ Backlight levels, screen timeout, flashlight
 - ✅ Battery %, voltage, charging, 24 h graph, hours-left estimate
+- ✅ Power modes Performance / Normal / Low power; usage per day (screen-on time, GPS, Bluetooth, sleep) for the app's battery page
 - ✅ Time zones, 12/24 h
 
 ## M2 – Motion
-- ✅ Raise-to-wake (awake and from deep sleep) with Low / Normal / High sensitivity
+- ✅ Raise-to-wake (awake and from deep sleep) with Low / Normal / High sensitivity and a **guided calibration** to your own gesture
 - ✅ Step counter, distance, calories, active minutes, 7-day history, goal
 - ✅ Inactivity nudge ("time to move", 9:00–21:00)
 - ✅ Wrist flick gesture (closes a phone message)

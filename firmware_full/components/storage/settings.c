@@ -113,6 +113,7 @@ esp_err_t settings_init(void)
     if (s_settings.face >= FACE_COUNT) s_settings.face = FACE_ANALOG;
     s_settings.rotation &= 3;
     if (s_settings.raise_sens > 2) s_settings.raise_sens = 1;
+    if (s_settings.power_mode >= POWER_MODE_COUNT) s_settings.power_mode = POWER_NORMAL;
 
     memset(s_alarms, 0, sizeof(s_alarms));
     if (storage_load_blob("alarms", s_alarms, sizeof(s_alarms)) != ESP_OK) {

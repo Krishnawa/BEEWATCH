@@ -63,6 +63,9 @@ typedef enum {
     MOTION_EVT_GOAL,            /* step goal reached today         */
     MOTION_EVT_IDLE_NUDGE,      /* 50 minutes without moving       */
     MOTION_EVT_NEW_DAY,         /* midnight passed                 */
+    MOTION_EVT_CAL_PROGRESS,    /* calibration: one practice raise done */
+    MOTION_EVT_CAL_DONE,        /* calibration finished and saved  */
+    MOTION_EVT_CAL_FAILED,      /* calibration timed out           */
 } motion_event_t;
 
 typedef void (*motion_event_cb_t)(motion_event_t evt);
@@ -92,9 +95,42 @@ void motion_prepare_deep_sleep(bool wake_on_motion);
  *  2 = high (small lift wakes it). Also sets the deep-sleep motion threshold. */
 void motion_set_raise_sensitivity(uint8_t level);
 
+/** Low power mode: false = sensor asleep, no steps or gestures. */
+void motion_set_active(bool on);
+bool motion_is_active(void);
+
 /** Screen rotation in quarter turns (0-3), same as display_set_rotation().
  *  Pitch / roll (spirit level, tilt game) are turned to match the screen. */
 void motion_set_rotation(uint8_t quarter_turns);
+
+/* ---- Raise-to-wake calibration -------------------------------------------
+ *  1. REST : arm in its normal resting position (hanging, or on the desk),
+ *            BTN2 records it.
+ *  2. LOOK : raise and turn the wrist the way you look at the watch, hold,
+ *            BTN2 records it.
+ *  3. PRACTICE: lower the arm and raise it to look, 3 times; each one is
+ *            detected automatically (a beep). From these the watch learns
+ *            your "looking" pose, how far you move and how fast.
+ *  The result is saved in flash and replaces the generic detector.
+ * ------------------------------------------------------------------------- */
+typedef enum {
+    CAL_IDLE = 0, CAL_REST, CAL_LOOK, CAL_PRACTICE, CAL_DONE, CAL_FAILED,
+} raise_cal_step_t;
+
+typedef struct {
+    raise_cal_step_t step;
+    uint8_t practice_done;      /* 0..CAL_PRACTICE_COUNT                    */
+    float   closeness;          /* 0 = far from the look pose, 1 = there    */
+    bool    calibrated;         /* a saved calibration is in use            */
+} raise_cal_status_t;
+
+#define CAL_PRACTICE_COUNT 3
+
+void motion_cal_start(void);          /* go to step REST                  */
+void motion_cal_capture(void);        /* BTN2 in REST / LOOK              */
+void motion_cal_cancel(void);
+void motion_cal_clear(void);          /* forget it: back to the generic detector */
+void motion_cal_status(raise_cal_status_t *out);
 
 /** After waking from deep sleep by GPIO13: was it a raise-to-look? */
 bool motion_woke_by_raise(void);

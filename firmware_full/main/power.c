@@ -42,10 +42,11 @@
 #include "driver/gpio.h"
 #include "driver/rtc_io.h"
 #include "esp_lvgl_port.h"
+#include "esp_pm.h"
+#include "timekeeper.h"
 
 static const char *TAG = "power";
 
-#define BATTERY_WAKE_S   (30 * 60)     /* sample the battery every 30 min */
 #define HEADLESS_SLEEP_S 15            /* dark wake-ups: back to sleep after */
 
 static wake_reason_t s_wake;
@@ -53,6 +54,96 @@ static int64_t s_last_activity_us;
 static bool    s_screen_on;
 static bool    s_keep_on;
 static bool    s_headless;
+
+/* ---- power modes ------------------------------------------------------------ */
+static const power_profile_t PROFILES[POWER_MODE_COUNT] = {
+    [POWER_NORMAL] = {
+        .name = "Normal", .cpu_max_mhz = 240, .cpu_min_mhz = 80, .deep_sleep = true,
+        .deep_sleep_cap_s = 0, .motion = true, .logging = true, .ble_always = false,
+        .ble_linger_s = 120, .battery_wake_s = 30 * 60, .max_brightness = 100,
+        .gps_sync_every_s = 24 * 3600,
+    },
+    [POWER_PERFORMANCE] = {
+        .name = "Performance", .cpu_max_mhz = 240, .cpu_min_mhz = 80, .deep_sleep = false,
+        .deep_sleep_cap_s = 0, .motion = true, .logging = true, .ble_always = true,
+        .ble_linger_s = 0, .battery_wake_s = 10 * 60, .max_brightness = 100,
+        .gps_sync_every_s = 6 * 3600,
+    },
+    [POWER_LOW] = {
+        .name = "Low power", .cpu_max_mhz = 80, .cpu_min_mhz = 40, .deep_sleep = true,
+        .deep_sleep_cap_s = 10, .motion = false, .logging = false, .ble_always = false,
+        .ble_linger_s = 20, .battery_wake_s = 60 * 60, .max_brightness = 40,
+        .gps_sync_every_s = 3 * 24 * 3600,
+    },
+};
+
+const power_profile_t *power_profile(void)
+{
+    uint8_t m = settings_get()->power_mode;
+    return &PROFILES[m < POWER_MODE_COUNT ? m : POWER_NORMAL];
+}
+
+void power_apply_mode(void)
+{
+    const power_profile_t *p = power_profile();
+    const esp_pm_config_t pm = {
+        .max_freq_mhz = p->cpu_max_mhz, .min_freq_mhz = p->cpu_min_mhz, .light_sleep_enable = true,
+    };
+    esp_pm_configure(&pm);
+    motion_set_active(p->motion);
+    uint8_t bri = settings_get()->brightness;
+    if (bri > p->max_brightness) bri = p->max_brightness;
+    display_set_wake_brightness(bri);
+    if (display_is_on()) display_set_brightness(bri);
+    ESP_LOGI(TAG, "power mode: %s", p->name);
+}
+
+bool power_gps_sync_needed(time_t now)
+{
+    if (settings_get()->power_mode != POWER_LOW) {
+        return true;                     /* Normal / Performance: on schedule */
+    }
+    time_t last = timekeeper_last_sync();
+    return last == 0 || now - last > (time_t)power_profile()->gps_sync_every_s;
+}
+
+/* ---- usage bookkeeping -------------------------------------------------------- */
+static uint32_t local_day(time_t utc)
+{
+    return (uint32_t)((utc + (time_t)timekeeper_get_tz() * 60) / 86400);
+}
+
+void power_usage_boot(void)
+{
+    battery_usage_init();
+    time_t now = time(NULL);
+    uint32_t start = battery_usage_woke();
+    power_day_t *d = battery_usage_today(local_day(now));
+    if (start && now > (time_t)start && now - (time_t)start < 3 * 86400) {
+        d->deep_s += (uint32_t)(now - (time_t)start);
+        d->wakes++;
+    }
+}
+
+void power_usage_tick(void)
+{
+    time_t now = time(NULL);
+    power_day_t *d = battery_usage_today(local_day(now));
+    d->mode = settings_get()->power_mode;
+    if (s_screen_on) {
+        d->screen_s++;
+        d->bri_sum += display_get_brightness();
+    } else {
+        d->awake_s++;
+    }
+    gnss_state_t g;
+    gnss_get(&g);
+    if (g.status != GNSS_OFF && !g.simulated) d->gps_s++;
+    if (ble_is_connected())        d->ble_s++;
+    else if (ble_is_advertising()) d->adv_s++;
+    if (buzzer_is_playing())       d->buzz_s++;
+    battery_usage_save(false);
+}
 
 wake_reason_t power_wake_reason(void)
 {
@@ -98,7 +189,9 @@ void power_screen(bool on)
             ui_screen_on();                 /* refresh before the light comes on */
             lvgl_port_unlock();
         }
-        display_set_wake_brightness(settings_get()->brightness);
+        uint8_t bri = settings_get()->brightness;
+        if (bri > power_profile()->max_brightness) bri = power_profile()->max_brightness;
+        display_set_wake_brightness(bri);
         display_power(true);
         if (settings_get()->ble_mode == BLE_MODE_AUTO) {
             ble_set_advertising(true);
@@ -127,8 +220,10 @@ void power_extend_headless(void)
 static bool deep_sleep_allowed(void)
 {
     settings_t *st = settings_get();
-    if (st->deep_sleep_s == 0)              return false;
-    if (st->ble_mode == BLE_MODE_ALWAYS)    return false;
+    const power_profile_t *pp = power_profile();
+    if (!pp->deep_sleep)                    return false;   /* Performance mode */
+    if (st->deep_sleep_s == 0 && pp->deep_sleep_cap_s == 0) return false;
+    if (st->ble_mode == BLE_MODE_ALWAYS && !pp->deep_sleep_cap_s) return false;
     if (ble_is_connected())                 return false;
     if (ble_ota_progress() >= 0)            return false;
     if (logger_busy())                      return false;
@@ -147,11 +242,12 @@ void power_deep_sleep_now(bool allow_motion_wake)
     ble_set_advertising(false);
     gnss_request(0xFF, false);              /* everyone: GNSS off */
     battery_save();
-    motion_prepare_deep_sleep(allow_motion_wake);
+    battery_usage_sleeping((uint32_t)time(NULL));
+    motion_prepare_deep_sleep(allow_motion_wake && power_profile()->motion);
 
     /* --- timer wake-up: the earliest job --- */
     time_t now = time(NULL);
-    time_t next = now + BATTERY_WAKE_S;
+    time_t next = now + power_profile()->battery_wake_s;
     time_t c = clockapps_next_wake();
     time_t l = logger_next_wake();
     if (c && c < next) next = c;
@@ -192,11 +288,16 @@ void power_tick(void)
     if (s_screen_on || s_keep_on) {
         return;
     }
-    /* Screen is off. Bluetooth "Auto": stop being visible 2 min after use. */
-    if (st->ble_mode == BLE_MODE_AUTO && idle_s > 120 && !ble_is_connected()) {
+    /* Screen is off. Bluetooth "Auto": stop being visible a while after use
+     * (2 min in Normal, 20 s in Low power; never in Performance). */
+    const power_profile_t *pp = power_profile();
+    if (st->ble_mode == BLE_MODE_AUTO && !pp->ble_always && idle_s > pp->ble_linger_s &&
+        !ble_is_connected()) {
         ble_set_advertising(false);
     }
-    int limit = s_headless ? HEADLESS_SLEEP_S : st->screen_timeout_s + st->deep_sleep_s;
+    int ds = st->deep_sleep_s;
+    if (pp->deep_sleep_cap_s && (ds == 0 || ds > pp->deep_sleep_cap_s)) ds = pp->deep_sleep_cap_s;
+    int limit = s_headless ? HEADLESS_SLEEP_S : st->screen_timeout_s + ds;
     if (idle_s >= limit && deep_sleep_allowed()) {
         power_deep_sleep_now(st->raise_to_wake);
     }

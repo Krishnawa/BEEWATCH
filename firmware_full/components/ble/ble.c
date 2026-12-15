@@ -42,7 +42,7 @@ static const char *TAG = "ble";
 
 /* ---- UUIDs ---------------------------------------------------------------
  *  be0e000X-8a3c-4f1e-9b6a-6d2f3c5a7e10, X = 1 service, 2 status, 3 command,
- *  4 log, 5 event, 6 ota, 7 sky, 8 config. NimBLE wants the 16 bytes in reverse order.
+ *  4 log, 5 event, 6 ota, 7 sky, 8 config, 9 power. NimBLE wants the 16 bytes in reverse order.
  * ------------------------------------------------------------------------ */
 #define BEE_UUID(x) BLE_UUID128_INIT(0x10, 0x7e, 0x5a, 0x3c, 0x2f, 0x6d, 0x6a, 0x9b, \
                                      0x1e, 0x4f, 0x3c, 0x8a, (x), 0x00, 0x0e, 0xbe)
@@ -54,13 +54,15 @@ static const ble_uuid128_t UUID_EVENT  = BEE_UUID(0x05);
 static const ble_uuid128_t UUID_OTA    = BEE_UUID(0x06);
 static const ble_uuid128_t UUID_SKY    = BEE_UUID(0x07);
 static const ble_uuid128_t UUID_CFG    = BEE_UUID(0x08);
+static const ble_uuid128_t UUID_PWR    = BEE_UUID(0x09);
 
-static uint16_t h_status, h_log, h_event, h_sky, h_cfg;   /* attribute handles */
+static uint16_t h_status, h_log, h_event, h_sky, h_cfg, h_pwr;   /* attribute handles */
 
 static ble_event_cb_t s_cb;
 static QueueHandle_t  s_cmd_q;
 static uint16_t s_conn = BLE_HS_CONN_HANDLE_NONE;
-static bool     s_sub_status, s_sub_log, s_sub_event, s_sub_sky, s_sub_cfg;
+static bool     s_sub_status, s_sub_log, s_sub_event, s_sub_sky, s_sub_cfg, s_sub_pwr;
+static volatile bool s_pwr_req;     /* "POWER" asked: send history + usage */
 static bool     s_want_adv, s_adv;
 static uint8_t  s_own_addr_type;
 static uint16_t s_mtu = 23;
@@ -110,11 +112,11 @@ static int build_config(char *out, size_t len)
         "{\"bri\":%u,\"face\":%u,\"acc\":%u,\"tmo\":%u,\"dslp\":%u,\"tz\":%d,"
         "\"ble\":%u,\"raise\":%d,\"rsens\":%u,\"chime\":%d,\"mute\":%d,\"h24\":%d,"
         "\"gsync\":%d,\"goal\":%u,\"trk\":%u,\"hgt\":%u,\"wgt\":%u,\"vol\":%u,"
-        "\"rot\":%u,\"sim\":%d}",
+        "\"rot\":%u,\"sim\":%d,\"pwr\":%u}",
         s->brightness, s->face, s->accent, s->screen_timeout_s, s->deep_sleep_s,
         s->tz_offset_min, s->ble_mode, s->raise_to_wake, s->raise_sens, s->hourly_chime,
         s->muted, s->time_24h, s->gps_daily_sync, s->step_goal, s->track_interval_s,
-        s->height_cm, s->weight_kg, s->volume, s->rotation, gnss_is_simulation());
+        s->height_cm, s->weight_kg, s->volume, s->rotation, gnss_is_simulation(), s->power_mode);
 }
 
 /* ---- SKY: [count][count x 7 bytes: sys, prn, elev, az lo, az hi, snr, used] */
@@ -217,6 +219,8 @@ static const struct ble_gatt_svc_def s_services[] = {
               .flags = BLE_GATT_CHR_F_NOTIFY },
             { .uuid = &UUID_CFG.u, .access_cb = access_cb, .val_handle = &h_cfg,
               .flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_NOTIFY },
+            { .uuid = &UUID_PWR.u, .access_cb = access_cb, .val_handle = &h_pwr,
+              .flags = BLE_GATT_CHR_F_NOTIFY },
             { 0 }
         },
     },
@@ -285,7 +289,8 @@ static int gap_event(struct ble_gap_event *ev, void *arg)
     case BLE_GAP_EVENT_DISCONNECT:
         ESP_LOGI(TAG, "phone disconnected (reason %d)", ev->disconnect.reason);
         s_conn = BLE_HS_CONN_HANDLE_NONE;
-        s_sub_status = s_sub_log = s_sub_event = s_sub_sky = s_sub_cfg = false;
+        s_sub_status = s_sub_log = s_sub_event = s_sub_sky = s_sub_cfg = s_sub_pwr = false;
+        s_pwr_req = false;
         s_log_active = false;
         s_mtu = 23;
         ble_ota_abort();
@@ -302,6 +307,7 @@ static int gap_event(struct ble_gap_event *ev, void *arg)
         if (ev->subscribe.attr_handle == h_event)  s_sub_event  = ev->subscribe.cur_notify;
         if (ev->subscribe.attr_handle == h_sky)    s_sub_sky    = ev->subscribe.cur_notify;
         if (ev->subscribe.attr_handle == h_cfg)    s_sub_cfg    = ev->subscribe.cur_notify;
+        if (ev->subscribe.attr_handle == h_pwr)    s_sub_pwr    = ev->subscribe.cur_notify;
         s_status_dirty = true;
         s_cfg_dirty = true;
         break;
@@ -369,6 +375,7 @@ static bool apply_setting(const char *k, long v)
     else if (!strcmp(k, "wgt"))   s->weight_kg = (uint16_t)CLAMP(v, 25, 250);
     else if (!strcmp(k, "vol"))   s->volume = (uint8_t)CLAMP(v, 10, 100);
     else if (!strcmp(k, "rot"))   s->rotation = (uint8_t)(v & 3);
+    else if (!strcmp(k, "pwr"))   s->power_mode = (uint8_t)CLAMP(v, 0, POWER_MODE_COUNT - 1);
     else return false;
     return true;
 }
@@ -450,6 +457,13 @@ static void run_command(char *c)
         } else {
             ble_send_event("ERR bad setting");
         }
+    } else if (strcmp(c, "POWER") == 0) {
+        s_pwr_req = true;
+    } else if (strcmp(c, "CAL RAISE") == 0) {
+        emit(BLE_EVT_CAL_RAISE, NULL);
+    } else if (strcmp(c, "CAL CLEAR") == 0) {
+        motion_cal_clear();
+        ble_send_event("CAL CLEARED");
     } else if (strcmp(c, "GET CFG") == 0) {
         s_cfg_dirty = true;
     } else if (strcmp(c, "SIM ON") == 0 || strcmp(c, "SIM OFF") == 0) {
@@ -461,6 +475,57 @@ static void run_command(char *c)
     } else {
         ble_send_event("ERR unknown command");
     }
+}
+
+/* POWER: send the battery history and the usage per day.
+ *   0x01 usage : [1][index][power_day_t, 40 bytes]          index 0 = today
+ *   0x02 history: [2][n][n x battery_point_t, 8 bytes]       oldest first
+ *   0x03 end    : [3][mode][percent][charging][mv u16][hours_left i16][drain %/h x100 u16]
+ */
+static void power_send(void)
+{
+    if (!s_sub_pwr) {
+        s_pwr_req = false;
+        return;
+    }
+    uint8_t pkt[244];
+    power_day_t days[POWER_DAYS];
+    int nd = battery_usage_get(days, POWER_DAYS);
+    for (int i = 0; i < nd; i++) {
+        pkt[0] = 1;
+        pkt[1] = (uint8_t)i;
+        memcpy(pkt + 2, &days[i], sizeof(power_day_t));
+        while (notify(h_pwr, pkt, 2 + sizeof(power_day_t)) == BLE_HS_ENOMEM) {
+            vTaskDelay(pdMS_TO_TICKS(20));
+        }
+    }
+    static battery_point_t hist[BATTERY_HISTORY];
+    int nh = battery_history(hist, BATTERY_HISTORY);
+    int per = ((int)s_mtu - 3 - 2) / (int)sizeof(battery_point_t);
+    if (per > 29) per = 29;
+    if (per < 1) per = 1;
+    for (int i = 0; i < nh; i += per) {
+        int n = nh - i < per ? nh - i : per;
+        pkt[0] = 2;
+        pkt[1] = (uint8_t)n;
+        memcpy(pkt + 2, &hist[i], (size_t)n * sizeof(battery_point_t));
+        while (notify(h_pwr, pkt, 2 + (size_t)n * sizeof(battery_point_t)) == BLE_HS_ENOMEM) {
+            vTaskDelay(pdMS_TO_TICKS(20));
+        }
+    }
+    battery_state_t b;
+    battery_get(&b);
+    uint16_t drain = (uint16_t)(b.drain_pct_h > 0 ? b.drain_pct_h * 100.0f : 0);
+    pkt[0] = 3;
+    pkt[1] = settings_get()->power_mode;
+    pkt[2] = b.percent;
+    pkt[3] = b.charging;
+    memcpy(pkt + 4, &b.mv, 2);
+    memcpy(pkt + 6, &b.hours_left, 2);
+    memcpy(pkt + 8, &drain, 2);
+    notify(h_pwr, pkt, 10);
+    s_pwr_req = false;
+    ESP_LOGI(TAG, "power report sent (%d days, %d battery points)", nd, nh);
 }
 
 /* Send log records: [uint32 first index][N x 16-byte track_point_t].
@@ -507,6 +572,9 @@ static void work_task(void *arg)
         }
         if (s_log_active) {
             log_step();
+        }
+        if (s_pwr_req && !s_log_active) {
+            power_send();
         }
         int64_t now = esp_timer_get_time();
         if (s_sub_status && (s_status_dirty || now - last_status > 2000000)) {

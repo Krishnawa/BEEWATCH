@@ -121,6 +121,7 @@ fun SettingsScreen() {
             SwitchRow("Raise to wake", cfg["raise"] == 1, on) { set("raise", if (it) 1 else 0) }
             Label("Sensitivity")
             Chips(listOf("Low" to 0, "Normal" to 1, "High" to 2), cfg["rsens"], on && cfg["raise"] == 1) { set("rsens", it) }
+            CalibrationBox(on && cfg["pwr"] != 2)
         }
 
         Section("Sound", null) {
@@ -130,6 +131,8 @@ fun SettingsScreen() {
         }
 
         Section("Power", "Deep sleep saves the most battery; buttons, raise and alarms still wake the watch.") {
+            Label("Power mode (details and battery life in the Battery tab)")
+            Chips(listOf("Normal" to 0, "Performance" to 1, "Low power" to 2), cfg["pwr"], on) { set("pwr", it) }
             Label("Deep sleep after the screen is off for")
             Chips(listOf("Never" to 0, "15 s" to 15, "30 s" to 30, "1 min" to 60, "5 min" to 300), cfg["dslp"], on) { set("dslp", it) }
             Label("Bluetooth")
@@ -258,5 +261,45 @@ private fun FacePreview(face: Int, accent: Color, modifier: Modifier) {
                 drawCircle(Good, r * 0.04f, Offset(c.x, c.y + r * 0.59f))
             }
         }
+    }
+}
+
+/** Guided raise-to-wake calibration: the steps happen on the watch, this explains them. */
+@Composable
+private fun CalibrationBox(enabled: Boolean) {
+    val cal by WatchLink.calibration.collectAsStateWithLifecycle()
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFF0F131A)).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text("Calibrate to your movement", fontWeight = FontWeight.SemiBold)
+        Text(
+            "If the screen does not wake when you look, or wakes by itself, teach the watch your own gesture:\n" +
+                "1. Wear it on TOP of the wrist, screen up, buttons towards your hand, strap snug.\n" +
+                "2. Rest: let your arm rest the way it usually does (at your side, or on the desk). Keep still, press BTN2.\n" +
+                "3. Look: raise and turn your wrist to read the watch, the way you always do. Hold it, press BTN2.\n" +
+                "4. Practice: lower your arm and raise it to look 3 times, at your normal speed. Each one beeps.\n" +
+                "Afterwards use the same gesture to wake it. Redo it if you change wrist or rotate the screen.",
+            color = Muted, fontSize = 12.sp,
+        )
+        val status = when (cal) {
+            null -> null
+            "CAL REQUESTED", "CAL START" -> "On the watch now: step 1 (rest)"
+            "CAL DONE" -> "Calibrated"
+            "CAL FAILED" -> "Not detected: try again"
+            "CAL CLEARED" -> "Back to the standard detector"
+            else -> "Practice raises: " + cal!!.removePrefix("CAL ")
+        }
+        if (status != null) Text(status, color = if (cal == "CAL DONE") Good else Honey, fontSize = 13.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            androidx.compose.material3.Button(
+                enabled = enabled, onClick = { WatchLink.launch { WatchLink.startRaiseCalibration() } },
+                colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Honey),
+            ) { Text("Start on the watch") }
+            androidx.compose.material3.OutlinedButton(
+                enabled = enabled, onClick = { WatchLink.launch { WatchLink.clearRaiseCalibration() } },
+            ) { Text("Reset") }
+        }
+        if (!enabled) Text("Needs the watch connected and not in Low power mode.", color = Muted, fontSize = 11.sp)
     }
 }

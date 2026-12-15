@@ -19,8 +19,11 @@ static const ui_page_t *const PAGES[] = {
     &page_face, &page_gps, &page_activity, &page_stopwatch, &page_timer,
     &page_alarms, &page_battery, &page_phone, &page_sun, &page_level,
     &page_games, &page_settings,
+    /* hidden pages: not in the BTN1 rotation, opened with ui_show_page() */
+    &page_raisecal,
 };
 #define NPAGES ((int)(sizeof(PAGES) / sizeof(PAGES[0])))
+#define NVIS   12                      /* pages reached with BTN1 */
 
 static lv_obj_t *s_scr[NPAGES];
 static int       s_cur = -1;
@@ -143,8 +146,11 @@ static void show_nav(void)
     lv_obj_set_size(s_nav, 240, 240);
     lv_obj_set_clickable(s_nav, false); lv_obj_set_scrollable(s_nav, false);
     /* dots along the bottom edge of the circle */
-    for (int i = 0; i < NPAGES; i++) {
-        float ang = (90.0f + (i - (NPAGES - 1) / 2.0f) * 7.0f) * 3.14159f / 180.0f;
+    if (s_cur >= NVIS) {
+        return;                         /* hidden page: no dots */
+    }
+    for (int i = 0; i < NVIS; i++) {
+        float ang = (90.0f + (i - (NVIS - 1) / 2.0f) * 7.0f) * 3.14159f / 180.0f;
         int x = (int)(112 * cosf(ang));
         int y = (int)(112 * sinf(ang));
         ui_dot(s_nav, i == s_cur ? 8 : 5, i == s_cur ? ui_accent() : C_DIM, x, y);
@@ -260,7 +266,7 @@ void ui_screen_on(void)
     const ui_page_t *p = s_cur >= 0 ? PAGES[s_cur] : NULL;
     if (s_cur < 0) {
         show_index(0, false);
-    } else if (p != &page_stopwatch && p != &page_timer && p != &page_games) {
+    } else if (p != &page_stopwatch && p != &page_timer && p != &page_games && p != &page_raisecal) {
         show_index(0, false);
         if (PAGES[0]->enter) PAGES[0]->enter();
     } else if (p->enter) {
@@ -291,8 +297,8 @@ void ui_handle_button(button_id_t b, button_event_type_t t)
         return;
     }
     switch (t) {
-    case BTN_EVT_SHORT: show_index((s_cur + 1) % NPAGES, true); break;
-    case BTN_EVT_LONG:  show_index((s_cur + NPAGES - 1) % NPAGES, true); break;
+    case BTN_EVT_SHORT: show_index(s_cur >= NVIS ? 0 : (s_cur + 1) % NVIS, true); break;
+    case BTN_EVT_LONG:  show_index(s_cur >= NVIS ? 0 : (s_cur + NVIS - 1) % NVIS, true); break;
     case BTN_EVT_HOLD:  ui_go_home(); break;
     default: break;
     }
@@ -398,4 +404,9 @@ void ui_refresh_settings(void)
     if (s_cur >= 0 && PAGES[s_cur]->update) {
         PAGES[s_cur]->update();
     }
+}
+
+void ui_open_raise_calibration(void)
+{
+    ui_show_page(&page_raisecal);
 }

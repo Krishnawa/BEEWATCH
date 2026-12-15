@@ -12,8 +12,9 @@ watch over Bluetooth Low Energy. It talks to the firmware in
 | **Watch** | Connection state, battery and steps gauges, a GPS card that **turns green when the watch has a fix** (coordinates, altitude, speed, satellites, HDOP), **Find watch** (the watch rings), Sync track, Live GPS, Send weather, send a message to the watch |
 | **Journeys** | Your location log cut into **journeys**: a new one starts after a pause of more than 30 minutes (no points, or standing in one place). Grouped by day with full date and year, a route thumbnail, distance, time, average speed and climb. **Tap a journey for its own page**: map, start and end time, max speed, altitude range, elevation and speed charts, every point with date, time, coordinates and altitude, and **export as GPX or CSV (Excel)**. Today's journeys and the watch's live position on a map at the top. |
 | **Sky** | **Live satellites around an animated, spinning Earth**: you are a pulsing beacon, each satellite sits where the watch sees it (azimuth / elevation), coloured by system, with animated signal lines to the ones used for the fix. Speed, altitude, compass heading, satellites, accuracy, coordinates and per-satellite signal bars. Turns the watch's GPS on while open. Shows a preview when no watch is connected. |
-| **Settings** | **Every watch setting**: watch face (with previews, including Adventure), theme colour, brightness, screen rotation, timeout, 24 h, raise to wake and its sensitivity, mute, volume, hourly chime, deep sleep, Bluetooth mode, logging interval, daily GPS clock sync, GPS demo, step goal, height, weight |
-| **Tools** | Save position now, download, set the clock, **firmware update: "Check GitHub" downloads the newest release and sends it to the watch over Bluetooth** (or pick a .bin), app update link, raw GNSS commands, clear logs, forget the watch |
+| **Battery** | **Charge and discharge curve** (24 h / 3 / 7 / 30 days; green = charging, amber = discharging; % or volts), time left (measured from the curve), how long a full charge lasts, drain %/h, recent charging sessions, **screen-on time** and **what uses the battery** today (screen, GPS, awake, deep sleep, Bluetooth, buzzer, in estimated mAh), the last days as bars, and the **power mode** picker (Performance / Normal / Low power) with the estimated battery life of each. The phone keeps every battery reading, so the curve goes back further than the watch's 24 h. |
+| **Settings** | **Every watch setting**, power mode, **raise-to-wake calibration** (step-by-step instructions; the steps run on the watch): watch face (with previews, including Adventure), theme colour, brightness, screen rotation, timeout, 24 h, raise to wake and its sensitivity, mute, volume, hourly chime, deep sleep, Bluetooth mode, logging interval, daily GPS clock sync, GPS demo, step goal, height, weight |
+| **Tools** | Save position now, download, set the clock, **"Check GitHub"**: updates the watch firmware over Bluetooth, and **updates this app** (downloads the new APK and opens Android's installer: you tap Install, your data stays), raw GNSS commands, clear logs, forget the watch |
 
 In the background a small service keeps the connection, downloads new points
 and refreshes the weather every 15 minutes, and rings the phone when you
@@ -59,13 +60,15 @@ the screen is on and 2 minutes after; "Always on": all the time, more battery).
 |---|---|
 | `Protocol.kt` | UUIDs, the STATUS and CONFIG JSON, the 16-byte log record, the SKY satellite list |
 | `Journeys.kt` | cuts the log into journeys (30-min pause rule), distance, speeds, climb |
-| `Updater.kt` | newest GitHub release: firmware .bin for the watch, APK link |
+| `Updater.kt` | newest GitHub release: firmware .bin for the watch, the APK and installing it |
+| `BatteryRepository.kt` | every battery reading and the usage per day (`battery.bin`) |
+| `PowerModel.kt` | currents per part, mAh, battery life per power mode, measured drain |
 | `WatchLink.kt` | scanning, connecting, one-at-a-time GATT operations, log download, OTA |
 | `TrackRepository.kt` | the phone's copy of the track (`track.bin`), GPX and CSV export |
 | `WatchService.kt` | foreground service: stays connected, syncs every 15 min |
 | `Ringer.kt` | "find my phone" alarm sound + notification |
 | `Weather.kt` | current weather from Open-Meteo (no API key) |
-| `ui/` | the five tabs (`WatchScreen`, `JourneysScreen`, `SkyScreen`, `SettingsScreen`, `ToolsScreen`), the map (`MapScreen.kt` = `TrackMap`) and the theme |
+| `ui/` | the six tabs (`WatchScreen`, `JourneysScreen`, `SkyScreen`, `BatteryScreen`, `SettingsScreen`, `ToolsScreen`), the map (`MapScreen.kt` = `TrackMap`) and the theme |
 
 Versions: Kotlin 2.0.21, Android Gradle Plugin 8.7.3, Gradle 8.11.1,
 Compose BOM 2024.12.01, osmdroid 6.1.20, min Android 8.0, target Android 15.

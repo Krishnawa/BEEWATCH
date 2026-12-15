@@ -42,6 +42,7 @@ typedef struct {
     uint8_t  percent;
     uint8_t  charging;
 } battery_point_t;
+_Static_assert(sizeof(battery_point_t) == 8, "battery_point_t is sent to the phone: 8 bytes");
 
 typedef enum {
     BATTERY_EVT_LOW,            /* fell below 10 %                 */
@@ -65,6 +66,36 @@ int battery_history(battery_point_t *out, int max);
 
 /** Save the history to flash (before deep sleep). */
 void battery_save(void);
+
+/* ---- Power usage per day (usage.c) ---------------------------------------- */
+#define POWER_DAYS 7
+
+typedef struct {
+    uint32_t day;          /* local day number (days since 1970)         */
+    uint32_t screen_s;     /* screen on                                  */
+    uint32_t bri_sum;      /* brightness % x seconds while on (average)  */
+    uint32_t awake_s;      /* awake with the screen off (CPU naps)       */
+    uint32_t deep_s;       /* in deep sleep                              */
+    uint32_t gps_s;        /* GNSS receiver powered                      */
+    uint32_t ble_s;        /* phone connected                            */
+    uint32_t adv_s;        /* advertising (visible), not connected       */
+    uint32_t buzz_s;       /* buzzer sounding                            */
+    uint16_t wakes;        /* wake-ups from deep sleep                   */
+    uint8_t  mode;         /* power mode used most recently              */
+    uint8_t  pad;
+} power_day_t;
+_Static_assert(sizeof(power_day_t) == 40, "power_day_t is sent to the phone: 40 bytes");
+
+void         battery_usage_init(void);
+/** Today's record (rolls the days over when the date changes). */
+power_day_t *battery_usage_today(uint32_t day);
+/** Copy the days, [0] = today. Returns how many. */
+int          battery_usage_get(power_day_t *out, int max);
+/** Remember when deep sleep began / get it back after waking (0 = none). */
+void         battery_usage_sleeping(uint32_t utc);
+uint32_t     battery_usage_woke(void);
+/** Save to flash (at most hourly unless force). */
+void         battery_usage_save(bool force);
 
 /** Voltage -> percent, using a typical Li-ion discharge curve. */
 uint8_t battery_percent_from_mv(uint16_t mv);

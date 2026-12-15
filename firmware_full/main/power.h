@@ -10,6 +10,10 @@
  * =============================================================================
  */
 #pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+#include <time.h>
 #include <stdbool.h>
 #include <time.h>
 
@@ -47,6 +51,41 @@ void power_extend_headless(void);
 
 /** Once a second: screen timeout and deep-sleep decision. */
 void power_tick(void);
+
+/* ---- Power modes ----------------------------------------------------------
+ *  PERFORMANCE: everything on, no deep sleep (light sleep only), Bluetooth
+ *               always visible, motion and steps always, battery read often.
+ *  NORMAL:      peripherals only when needed (the settings decide), deep
+ *               sleep after the set time. The default.
+ *  LOW:         just keep and show the time: CPU at 80 MHz, no motion sensor
+ *               (no steps, no raise-to-wake), no location logging, dimmer
+ *               screen, deep sleep 10 s after the screen goes off, Bluetooth
+ *               only while the screen is on. The GPS is used ONLY to set the
+ *               clock when it has not been set (phone or GPS) for 3 days.
+ * ------------------------------------------------------------------------- */
+typedef struct {
+    const char *name;
+    uint16_t cpu_max_mhz, cpu_min_mhz;
+    bool     deep_sleep;          /* allowed at all                          */
+    uint16_t deep_sleep_cap_s;    /* at most this long before sleeping (0 = setting) */
+    bool     motion;              /* MPU-6050 running (steps, raise, games)   */
+    bool     logging;             /* location logging allowed                */
+    bool     ble_always;          /* advertise all the time                  */
+    uint16_t ble_linger_s;        /* Auto Bluetooth: visible after screen-off */
+    uint16_t battery_wake_s;      /* deep sleep: wake to read the battery     */
+    uint8_t  max_brightness;
+    uint32_t gps_sync_every_s;    /* clock sync from GPS                      */
+} power_profile_t;
+
+const power_profile_t *power_profile(void);
+/** Apply the current mode (CPU speed, motion sensor ...). */
+void power_apply_mode(void);
+/** Low mode: is a GPS clock sync needed (no phone / GPS sync for 3 days)? */
+bool power_gps_sync_needed(time_t now);
+
+/** Usage bookkeeping: call once at boot (after the clock) and every second. */
+void power_usage_boot(void);
+void power_usage_tick(void);
 
 /** Go to deep sleep right now (critical battery). Never returns. */
 void power_deep_sleep_now(bool allow_motion_wake);

@@ -162,7 +162,10 @@ static void step_detector(const motion_sample_t *m, int64_t now_ms)
 static float   s_face_hist[HIST];
 static int     s_face_i;
 static int64_t s_last_raise_ms, s_last_flick_ms;
+static bool cal_active(void);                  /* a saved raise calibration exists */
 static uint8_t s_raise_sens = 1;               /* 0 low, 1 normal, 2 high */
+static volatile bool s_active = true;          /* false in Low power mode */
+static bool    s_sensor_asleep;
 static uint8_t s_rot;                          /* screen quarter turns    */
 
 /* thresholds per sensitivity: face-up now, face-up before, deep-sleep MOT_THR */
@@ -172,6 +175,8 @@ static const uint8_t WAKE_THR[3]   = { 20, 12, 7 };
 
 void motion_set_raise_sensitivity(uint8_t level) { s_raise_sens = level > 2 ? 2 : level; }
 void motion_set_rotation(uint8_t q)              { s_rot = q & 3; }
+void motion_set_active(bool on)                  { s_active = on; }
+bool motion_is_active(void)                      { return s_active; }
 
 static void gestures(const motion_sample_t *m, int64_t now_ms)
 {
@@ -187,7 +192,8 @@ static void gestures(const motion_sample_t *m, int64_t now_ms)
         }
     }
     float mag = sqrtf(m->ax * m->ax + m->ay * m->ay + m->az * m->az);
-    if (m->face_up > RAISE_UP[s_raise_sens] && min_face < RAISE_FROM[s_raise_sens] && fabsf(mag - 1.0f) < 0.35f &&
+    if (!cal_active() &&
+        m->face_up > RAISE_UP[s_raise_sens] && min_face < RAISE_FROM[s_raise_sens] && fabsf(mag - 1.0f) < 0.35f &&
         now_ms - s_last_raise_ms > 1500) {
         s_last_raise_ms = now_ms;
         emit(MOTION_EVT_RAISE);
@@ -201,6 +207,217 @@ static void gestures(const motion_sample_t *m, int64_t now_ms)
     }
 }
 
+
+/* ---- Raise-to-wake calibration (see motion.h) ------------------------------
+ * Everything here uses the RAW sensor axes (before the screen rotation), so
+ * changing the rotation later does not spoil a calibration.
+ * g = gravity direction (unit vector, gently low-passed). "Closeness" to the
+ * look pose = dot(g, look) = cosine of the angle between them.
+ */
+#define CAL_MAGIC   0xCA11B0A7u
+#define RH          100                        /* 2 s of history at 50 Hz */
+
+typedef struct {
+    uint32_t magic;
+    float    rest[3], look[3];
+    float    look_cos;          /* "looking" when dot(g, look) > this     */
+    float    from_cos;          /* ... and it was below this just before  */
+    uint16_t window_ms;         /* how far back "just before" reaches     */
+    uint16_t pad;
+} raise_cal_t;
+
+static raise_cal_t s_cal;                      /* saved calibration        */
+static volatile raise_cal_step_t s_cal_step;
+static float    s_g[3] = { 0, 0, 1 };          /* smoothed gravity (raw axes) */
+static float    s_avg[3] = { 0, 0, 1 };        /* slower average for captures */
+static float    s_close;                       /* dot(g, look) right now  */
+static float    s_rh[RH];                      /* history of closeness    */
+static int      s_rh_i;
+static int      s_hold;                        /* samples in the look pose */
+/* practice bookkeeping */
+static uint8_t  s_prac_n;
+static bool     s_prac_armed;
+static int64_t  s_prac_left_ms, s_cal_t0;
+static float    s_prac_start_max, s_prac_arrive_min, s_prac_sum[3];
+static uint32_t s_prac_dur_max;
+
+static bool cal_active(void) { return s_cal.magic == CAL_MAGIC; }
+
+static void norm3(float *v)
+{
+    float m = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+    if (m > 1e-3f) { v[0] /= m; v[1] /= m; v[2] /= m; }
+}
+
+static float dot3(const float *a, const float *b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+
+/* Thresholds after the sensitivity setting is applied. */
+static float cal_look_cos(void)
+{
+    static const float adj[3] = { +0.03f, 0.0f, -0.05f };
+    float v = s_cal.look_cos + adj[s_raise_sens];
+    return v > 0.98f ? 0.98f : v;
+}
+static float cal_from_cos(void)
+{
+    static const float adj[3] = { -0.08f, 0.0f, +0.10f };
+    return s_cal.from_cos + adj[s_raise_sens];
+}
+
+void motion_cal_start(void)
+{
+    s_cal_step = CAL_REST;
+    s_cal_t0 = esp_timer_get_time() / 1000;
+    ESP_LOGI(TAG, "raise calibration: REST");
+}
+
+void motion_cal_cancel(void) { s_cal_step = CAL_IDLE; }
+
+void motion_cal_clear(void)
+{
+    memset(&s_cal, 0, sizeof(s_cal));
+    storage_save_blob("raisecal", &s_cal, sizeof(s_cal));
+}
+
+void motion_cal_capture(void)
+{
+    if (s_cal_step == CAL_REST) {
+        memcpy(s_cal.rest, s_avg, sizeof(s_avg));
+        norm3(s_cal.rest);
+        s_cal_step = CAL_LOOK;
+        ESP_LOGI(TAG, "rest = %.2f %.2f %.2f", s_cal.rest[0], s_cal.rest[1], s_cal.rest[2]);
+    } else if (s_cal_step == CAL_LOOK) {
+        float look[3] = { s_avg[0], s_avg[1], s_avg[2] };
+        norm3(look);
+        if (dot3(look, s_cal.rest) > 0.9f) {
+            ESP_LOGW(TAG, "look pose is the same as rest: raise your wrist more");
+            return;                              /* stay in LOOK */
+        }
+        memcpy(s_cal.look, look, sizeof(look));
+        s_prac_n = 0;
+        s_prac_armed = false;
+        s_prac_start_max = -1.0f;
+        s_prac_arrive_min = 1.0f;
+        s_prac_dur_max = 0;
+        memcpy(s_prac_sum, look, sizeof(look));
+        s_cal_t0 = esp_timer_get_time() / 1000;
+        s_cal_step = CAL_PRACTICE;
+        ESP_LOGI(TAG, "look = %.2f %.2f %.2f, now practise", look[0], look[1], look[2]);
+    }
+}
+
+void motion_cal_status(raise_cal_status_t *out)
+{
+    out->step = s_cal_step;
+    out->practice_done = s_prac_n;
+    float c = (s_close - 0.3f) / 0.65f;
+    out->closeness = c < 0 ? 0 : c > 1 ? 1 : c;
+    out->calibrated = s_cal.magic == CAL_MAGIC;
+}
+
+static void cal_finish(void)
+{
+    norm3(s_prac_sum);
+    memcpy(s_cal.look, s_prac_sum, sizeof(s_prac_sum));
+    /* accept a little more than the widest arrival we saw */
+    float lc = s_prac_arrive_min - 0.06f;
+    s_cal.look_cos = lc < 0.75f ? 0.75f : lc > 0.94f ? 0.94f : lc;
+    /* you always came from at least this far away: demand most of it */
+    float fc = s_prac_start_max + 0.12f;
+    s_cal.from_cos = fc < 0.30f ? 0.30f : fc > 0.80f ? 0.80f : fc;
+    uint32_t w = s_prac_dur_max * 3 / 2;
+    s_cal.window_ms = (uint16_t)(w < 600 ? 600 : w > 2000 ? 2000 : w);
+    s_cal.magic = CAL_MAGIC;
+    storage_save_blob("raisecal", &s_cal, sizeof(s_cal));
+    s_cal_step = CAL_DONE;
+    ESP_LOGI(TAG, "raise calibrated: look_cos %.2f from_cos %.2f window %u ms",
+             s_cal.look_cos, s_cal.from_cos, s_cal.window_ms);
+    emit(MOTION_EVT_CAL_DONE);
+}
+
+/* Runs at 50 Hz with the raw sample. Returns true if a calibrated raise
+ * was detected. */
+static bool raise_update(float rx, float ry, float rz, float mag, int64_t now_ms)
+{
+    const float a = 0.30f, b = 0.08f;
+    float v[3] = { rx, ry, rz };
+    norm3(v);
+    for (int i = 0; i < 3; i++) {
+        s_g[i] += a * (v[i] - s_g[i]);
+        s_avg[i] += b * (v[i] - s_avg[i]);
+    }
+    float g[3] = { s_g[0], s_g[1], s_g[2] };
+    norm3(g);
+
+    bool have = s_cal.magic == CAL_MAGIC || s_cal_step == CAL_PRACTICE;
+    s_close = have ? dot3(g, s_cal.look) : 0.0f;
+    s_rh[s_rh_i] = s_close;
+    s_rh_i = (s_rh_i + 1) % RH;
+
+    /* ---- practice: learn from three real raises ---- */
+    if (s_cal_step == CAL_PRACTICE) {
+        if (now_ms - s_cal_t0 > 90000) {
+            s_cal_step = CAL_FAILED;
+            emit(MOTION_EVT_CAL_FAILED);
+            return false;
+        }
+        if (s_close < 0.65f) {                       /* away from the look pose */
+            s_prac_armed = true;
+            s_prac_left_ms = now_ms;                 /* last moment still "away" */
+            s_hold = 0;
+        } else if (s_prac_armed && s_close > 0.88f) {
+            if (++s_hold >= 15) {                    /* held 0.3 s: arrived */
+                /* how far away was the arm in the second before? */
+                float far = 1.0f;
+                for (int i = 0; i < 50; i++) {
+                    float c = s_rh[(s_rh_i - 1 - i + RH) % RH];
+                    if (c < far) far = c;
+                }
+                if (far > s_prac_start_max) s_prac_start_max = far;
+                if (s_close < s_prac_arrive_min) s_prac_arrive_min = s_close;
+                uint32_t dur = (uint32_t)(now_ms - s_prac_left_ms) + 300;
+                if (dur > s_prac_dur_max) s_prac_dur_max = dur;
+                for (int i = 0; i < 3; i++) s_prac_sum[i] += g[i];
+                s_prac_n++;
+                s_prac_armed = false;
+                s_hold = 0;
+                ESP_LOGI(TAG, "practice raise %u: from %.2f, arrive %.2f, %lu ms",
+                         s_prac_n, far, s_close, (unsigned long)dur);
+                emit(MOTION_EVT_CAL_PROGRESS);
+                if (s_prac_n >= CAL_PRACTICE_COUNT) {
+                    cal_finish();
+                }
+            }
+        } else {
+            s_hold = 0;
+        }
+        return false;
+    }
+
+    /* ---- normal use: the calibrated detector ---- */
+    if (s_cal.magic != CAL_MAGIC || s_cal_step != CAL_IDLE) {
+        return false;
+    }
+    if (s_close > cal_look_cos()) {
+        s_hold++;
+    } else {
+        s_hold = 0;
+    }
+    if (s_hold == 6 && fabsf(mag - 1.0f) < 0.4f) {   /* in the pose for 0.12 s */
+        int n = s_cal.window_ms / 20;
+        if (n > RH - 8) n = RH - 8;
+        float far = 1.0f;
+        for (int i = 6; i < n + 6; i++) {
+            float c = s_rh[(s_rh_i - 1 - i + RH) % RH];
+            if (c < far) far = c;
+        }
+        if (far < cal_from_cos()) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /* ---- The 50 Hz task ------------------------------------------------------ */
 static void motion_task(void *arg)
 {
@@ -211,6 +428,21 @@ static void motion_task(void *arg)
 
     while (true) {
         vTaskDelayUntil(&wake, pdMS_TO_TICKS(SAMPLE_MS));
+        if (!s_active) {
+            /* Low power mode: sensor fully asleep (about 5 uA), no steps,
+             * no gestures. Check again twice a second. */
+            if (!s_sensor_asleep) {
+                mpu_write(MPU_PWR_MGMT_1, 0x40);
+                s_sensor_asleep = true;
+            }
+            vTaskDelay(pdMS_TO_TICKS(500));
+            wake = xTaskGetTickCount();
+            continue;
+        }
+        if (s_sensor_asleep) {
+            mpu_configure_active();
+            s_sensor_asleep = false;
+        }
         uint8_t b[14];
         if (mpu_read(MPU_ACCEL_XOUT_H, b, sizeof(b)) != ESP_OK) {
             if (++fails == 50) {
@@ -231,6 +463,7 @@ static void motion_task(void *arg)
         m.gy = S16(10) / 65.5f;
         m.gz = S16(12) / 65.5f;
 #undef S16
+        float rx = m.ax, ry = m.ay, rz = m.az;     /* raw axes for calibration */
         /* Turn X/Y with the screen so "up" on the display stays "up". */
         for (uint8_t q = 0; q < s_rot; q++) {
             float t = m.ax; m.ax = -m.ay; m.ay = t;
@@ -244,6 +477,11 @@ static void motion_task(void *arg)
         int64_t now_ms = esp_timer_get_time() / 1000;
         step_detector(&m, now_ms);
         gestures(&m, now_ms);
+        float mag = sqrtf(rx * rx + ry * ry + rz * rz);
+        if (raise_update(rx, ry, rz, mag, now_ms) && now_ms - s_last_raise_ms > 1500) {
+            s_last_raise_ms = now_ms;
+            emit(MOTION_EVT_RAISE);
+        }
 
         xSemaphoreTake(s_lock, portMAX_DELAY);
         s_sample = m;
@@ -284,6 +522,12 @@ esp_err_t motion_init(motion_event_cb_t cb)
     }
     if (s_act.last_step_utc == 0) {
         s_act.last_step_utc = time(NULL);
+    }
+
+    if (storage_load_blob("raisecal", &s_cal, sizeof(s_cal)) != ESP_OK || s_cal.magic != CAL_MAGIC) {
+        memset(&s_cal, 0, sizeof(s_cal));
+    } else {
+        ESP_LOGI(TAG, "using the saved raise-to-wake calibration");
     }
 
     esp_err_t err = mpu_open();
@@ -341,6 +585,9 @@ void activity_get(activity_t *out)
 
 void motion_prepare_deep_sleep(bool wake_on_motion)
 {
+    if (!s_active) {
+        wake_on_motion = false;          /* Low power: sensor stays off */
+    }
     activity_save();
     mpu_configure_sleep(wake_on_motion, WAKE_THR[s_raise_sens]);
 }
@@ -356,6 +603,13 @@ bool motion_woke_by_raise(void)
     float v[3];
     for (int i = 0; i < 3; i++) {
         v[i] = (int16_t)((b[2 * i] << 8) | b[2 * i + 1]) / 8192.0f;
+    }
+    if (s_cal.magic != CAL_MAGIC) {
+        storage_load_blob("raisecal", &s_cal, sizeof(s_cal));   /* not loaded yet at this point */
+    }
+    if (s_cal.magic == CAL_MAGIC) {
+        norm3(v);
+        return dot3(v, s_cal.look) > cal_look_cos() - 0.08f;
     }
     return v[MOTION_FACE_AXIS] * MOTION_FACE_SIGN > 0.55f;
 }

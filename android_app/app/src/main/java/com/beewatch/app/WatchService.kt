@@ -85,6 +85,7 @@ class WatchService : Service() {
                 if (WatchLink.state.value == WatchLink.State.CONNECTED) {
                     WatchLink.syncLog()
                     WatchLink.sendWeather()
+                    WatchLink.requestPower()          // battery history for the Battery tab
                 }
                 delay(15 * 60_000L)
             }

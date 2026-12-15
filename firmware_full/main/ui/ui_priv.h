@@ -43,6 +43,7 @@ extern const ui_page_t page_sun;
 extern const ui_page_t page_level;
 extern const ui_page_t page_games;
 extern const ui_page_t page_settings;
+extern const ui_page_t page_raisecal;     /* hidden: raise-to-wake calibration */
 
 /* ---- face_adventure.c: the dash face, drawn inside page_face ---------- */
 void adv_build(lv_obj_t *layer);

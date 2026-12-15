@@ -47,6 +47,9 @@ void ui_overlay_find(void);
 void ui_overlay_message(const char *text);
 void ui_overlay_close(void);
 
+/** Open the raise-to-wake calibration (from Settings or the phone app). */
+void ui_open_raise_calibration(void);
+
 /** Settings changed (face, theme, rotation...): redraw what depends on them. */
 void ui_refresh_settings(void);
 

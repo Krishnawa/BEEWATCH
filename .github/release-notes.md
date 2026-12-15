@@ -1,24 +1,19 @@
-## BEEWATCH 1.1.0: watch firmware + Android app
+## BEEWATCH 1.2.0: watch firmware + Android app
 
 ### Files
 | File | What to do with it |
 |---|---|
-| `beewatch-app.apk` | Install on your Android phone (allow installs from the browser once). Uninstall app 1.0.0 first: it was signed with a different key. |
+| `beewatch-app.apk` | Install on your Android phone. Later versions: app → Tools → Check GitHub → **Update app**. (If you have app 1.0.0, uninstall it once first: it was signed with a different key.) |
 | `beewatch_full.bin` | Watch firmware for an **update over Bluetooth**: app → Tools → Check GitHub → Update watch. Or flash at `0x20000` with esptool. |
 | `beewatch_full_merged_0x0.bin` | Complete image (bootloader + partitions + app) for a **blank or erased** watch: `esptool.py --chip esp32s3 write_flash 0x0 beewatch_full_merged_0x0.bin` |
 
-The very first install of the full firmware has to be over USB (`idf.py flash` or the merged image). After that, updates can go over Bluetooth.
+### New in 1.2.0
+- **Raise-to-wake calibration** (watch: Settings → Calibrate raise, or app → Settings): wear the watch on top of the wrist, record your resting arm, record your "looking" pose, then do 3 practice raises. The watch learns your own gesture; use the same gesture to wake it.
+- **Power modes**: Performance (everything on, no deep sleep), Normal, Low power (just the time; motion sensor off, logging paused, dimmer, quick deep sleep, GPS only when the clock could not be set another way for 3 days).
+- **Battery tab in the app**: charge / discharge curve going back weeks, time left, full-charge life per mode, drain rate, charging sessions, screen-on time and what uses the battery (screen, GPS, Bluetooth, sleep ...).
+- **In-app update**: Tools → Check GitHub → Update app downloads the new APK and opens Android's installer.
 
-### New on the watch
-- **Adventure watch face**: a rally-dash style screen with a 0–160 km/h speed gauge (red zone), sliding compass tape, altitude, satellites used/seen, a lean bar from the motion sensor, coordinates, and a status pill that turns green with a fix. Keeps the GPS on while showing.
-- **Volume** control (10–100 %), **screen rotation** 0/90/180/270° (180° for the other wrist; level and tilt game follow it).
-- **Raise to wake** with Low / Normal / High sensitivity (also sets how easily motion wakes it from deep sleep).
-- **GPS demo** mode (Settings → GPS demo, or from the app): a simulated ride and satellite sky for testing indoors. Demo points are marked in the log.
-- Bluetooth: live satellite list (SKY), all settings readable and changeable from the phone (CONFIG, `SET key value`).
-- Main task stack raised to 8 KB (fixes the boot loop seen on the first flash).
-
-### New in the app
-- **Journeys**: the log split into separate journeys after a pause of more than 30 minutes, each with its own page (map, charts, every point with date and time, GPX / CSV export).
-- **Sky**: live satellites around an animated Earth, with signal lines, speed, altitude, compass and coordinates.
-- **Settings**: full control of the watch, including the watch face and theme colour.
-- **Firmware update from GitHub** in Tools.
+### Also included (1.1.0)
+- Adventure watch face (speed gauge, compass tape, altitude, satellites, lean, coordinates; green with a fix).
+- Volume, screen rotation, raise sensitivity, GPS demo mode.
+- App: journeys split after a 30-minute pause with a page each (charts, GPX / CSV), live satellite globe, every watch setting from the phone, firmware update from GitHub.

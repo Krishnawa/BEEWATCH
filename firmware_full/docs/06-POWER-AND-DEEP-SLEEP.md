@@ -14,6 +14,56 @@ With a 250 mAh battery: ~1 h of screen-on time per 40 mAh; a day of normal use
 outdoors adds roughly 1 h of GNSS per 12 h → ~20 mAh/day. These are estimates;
 measure with a USB power meter and update this table.
 
+## Power modes (1.2+)
+
+Settings → **Power mode**, or the app's Battery tab. All three keep the clock,
+alarms, timer and stopwatch working.
+
+| | Performance | Normal (default) | Low power |
+|---|---|---|---|
+| CPU | 80–240 MHz | 80–240 MHz | 40–80 MHz |
+| Deep sleep | never (light sleep only) | after your "Deep sleep after" time | 10 s after the screen goes off |
+| Motion sensor (steps, raise, games) | always | always | **off** (wake with a button) |
+| Location logging | as set | as set | **paused** |
+| Bluetooth "Auto" | always visible | visible 2 min after use | visible only while the screen is on (+20 s) |
+| GPS clock sync | every 6 h | daily | **only if the clock was not set by the phone or GPS for 3 days** |
+| Brightness | as set | as set | at most 40 % |
+| Battery reading in deep sleep | every 10 min | every 30 min | every 60 min |
+
+The table lives in `PROFILES[]` in `main/power.c`; change a number there to tune a mode.
+
+## Where the battery goes (1.2+)
+
+`main/power.c` counts, per day, the seconds with the screen on (and its
+brightness), awake with the screen off, in deep sleep, with the GPS on,
+connected to the phone, advertising, and with the buzzer sounding
+(`components/battery/usage.c`, 7 days kept, saved hourly). The app reads
+them with the `POWER` command together with the battery history, turns the
+times into estimated mAh per part and shows the charge / discharge curve.
+
+## Raise to wake calibration (1.2+)
+
+The standard detector only checks "screen turned to face up". Wrists and
+habits differ, so Settings → **Calibrate raise** (or the app) teaches the
+watch your own movement:
+
+1. **Wear it right:** on top of the wrist, screen up, buttons towards your
+   hand, strap snug (a loose watch rotates and confuses the sensor).
+2. **Rest:** let the arm rest as it usually does (at your side or on the
+   desk), keep still, press BTN2.
+3. **Look:** raise and turn the wrist to read the watch exactly as you
+   normally do, hold it, press BTN2.
+4. **Practice:** lower the arm and raise it to look, 3 times, at your normal
+   speed. Each recognised raise beeps; the ring shows how close you are to
+   the "look" pose.
+
+From this the watch stores your look direction, how far the arm moves and
+how fast (`raisecal` in NVS). Afterwards a raise counts when the screen
+reaches your look pose, stays there for 0.12 s, and was clearly away from it
+within your usual raise time. Low / Normal / High sensitivity still loosens
+or tightens it. Hold BTN1 to cancel; the app's **Reset** goes back to the
+standard detector. Redo it after changing wrist or screen rotation.
+
 ## The rules (`main/power.c`)
 
 1. **Screen off** after *Settings → Screen timeout* (default 8 s) without a

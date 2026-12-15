@@ -26,15 +26,15 @@
 #include "esp_timer.h"
 
 typedef enum {
-    S_BRIGHT, S_FACE, S_THEME, S_ROTATE, S_TIMEOUT, S_SLEEP, S_RAISE, S_SOUND, S_VOLUME,
+    S_POWER, S_BRIGHT, S_FACE, S_THEME, S_ROTATE, S_TIMEOUT, S_SLEEP, S_RAISE, S_RAISE_CAL, S_SOUND, S_VOLUME,
     S_CHIME, S_24H, S_TZ, S_BLE, S_GOAL, S_GPSSYNC, S_SYNC_NOW, S_GPS_DEMO, S_RESET_STEPS,
     S_CLEAR_LOG, S_ABOUT, S_RESTART,
     S_COUNT
 } item_t;
 
 static const char *NAMES[S_COUNT] = {
-    "Brightness", "Watch face", "Theme colour", "Rotate screen", "Screen timeout",
-    "Deep sleep after", "Raise to wake", "Sound", "Volume", "Hourly chime", "24-hour clock",
+    "Power mode", "Brightness", "Watch face", "Theme colour", "Rotate screen", "Screen timeout",
+    "Deep sleep after", "Raise to wake", "Calibrate raise", "Sound", "Volume", "Hourly chime", "24-hour clock",
     "Time zone", "Bluetooth", "Step goal", "GPS clock sync", "Sync clock now", "GPS demo",
     "Reset steps", "Clear location log", "About", "Restart",
 };
@@ -80,6 +80,17 @@ static void value_text(item_t i, char *out, size_t len)
     case S_BRIGHT:   snprintf(out, len, "%u %%", s->brightness); break;
     case S_FACE:     snprintf(out, len, "%s", FACES[s->face % FACE_COUNT]); break;
     case S_ROTATE:   snprintf(out, len, "%s", ROT[s->rotation & 3]); break;
+    case S_POWER: {
+        static const char *PM[] = { "Normal", "Performance", "Low power" };
+        snprintf(out, len, "%s", PM[s->power_mode % POWER_MODE_COUNT]);
+        break;
+    }
+    case S_RAISE_CAL: {
+        raise_cal_status_t cs;
+        motion_cal_status(&cs);
+        snprintf(out, len, "%s", cs.calibrated ? "Done (redo)" : "Not yet");
+        break;
+    }
     case S_VOLUME:   snprintf(out, len, "%u %%", s->volume); break;
     case S_GPS_DEMO: snprintf(out, len, "%s", gnss_is_simulation() ? "On" : "Off"); break;
     case S_THEME:    snprintf(out, len, "%s", THEMES[s->accent % 6]); break;
@@ -141,6 +152,12 @@ static void change(void)
         break;
     }
     case S_ROTATE:  s->rotation = (uint8_t)((s->rotation + 1) & 3); break;
+    case S_POWER:   /* Normal -> Performance -> Low power -> Normal */
+        s->power_mode = (uint8_t)((s->power_mode + 1) % POWER_MODE_COUNT);
+        break;
+    case S_RAISE_CAL:
+        ui_open_raise_calibration();
+        return;
     case S_RAISE:   /* Off -> Low -> Normal -> High -> Off */
         if (!s->raise_to_wake)       { s->raise_to_wake = true; s->raise_sens = 0; }
         else if (s->raise_sens < 2)  { s->raise_sens++; }

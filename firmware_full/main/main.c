@@ -103,6 +103,9 @@ static void on_motion(motion_event_t e)
     case MOTION_EVT_GOAL:       app_post(APP_EVT_STEP_GOAL, 0, 0); break;
     case MOTION_EVT_IDLE_NUDGE: app_post(APP_EVT_MOVE_NUDGE, 0, 0); break;
     case MOTION_EVT_NEW_DAY:    app_post(APP_EVT_NEW_DAY, 0, 0); break;
+    case MOTION_EVT_CAL_PROGRESS: app_post(APP_EVT_CAL, 1, 0); break;
+    case MOTION_EVT_CAL_DONE:   app_post(APP_EVT_CAL, 2, 0); break;
+    case MOTION_EVT_CAL_FAILED: app_post(APP_EVT_CAL, 3, 0); break;
     }
 }
 
@@ -142,6 +145,7 @@ static void on_ble(ble_event_t e, const char *arg)
     case BLE_EVT_OTA_PROGRESS:   app_post(APP_EVT_OTA, 0, 0); break;
     case BLE_EVT_SETTINGS:       app_post(APP_EVT_SETTINGS, 1, 0); break;
     case BLE_EVT_GPS_DEMO:       app_post(APP_EVT_SETTINGS, 2, 0); break;
+    case BLE_EVT_CAL_RAISE:      app_post(APP_EVT_CAL, 0, 0); break;
     case BLE_EVT_WEATHER:
         parse_weather(arg);
         app_post(APP_EVT_WEATHER, 0, 0);
@@ -409,6 +413,28 @@ static void handle_event(const app_evt_t *e)
         }
         break;
 
+    case APP_EVT_CAL: {
+        raise_cal_status_t cs;
+        motion_cal_status(&cs);
+        char ev[24];
+        if (e->a == 0) {                         /* the phone asked to calibrate */
+            wake_screen();
+            UI(ui_open_raise_calibration());
+            ble_send_event("CAL START");
+        } else if (e->a == 1) {
+            buzzer_beep(1760, 90);
+            snprintf(ev, sizeof(ev), "CAL %u/%u", cs.practice_done, CAL_PRACTICE_COUNT);
+            ble_send_event(ev);
+        } else if (e->a == 2) {
+            buzzer_play(TUNE_OK);
+            ble_send_event("CAL DONE");
+        } else {
+            buzzer_play(TUNE_ERROR);
+            ble_send_event("CAL FAILED");
+        }
+        break;
+    }
+
     case APP_EVT_NEW_DAY:
     case APP_EVT_OTA:
         break;
@@ -423,15 +449,14 @@ void app_apply_settings(void)
     buzzer_set_volume(st->volume);
     timekeeper_set_tz(st->tz_offset_min);
     activity_set_profile(st->step_goal, st->height_cm, st->weight_kg);
+    power_apply_mode();
     motion_set_raise_sensitivity(st->raise_sens);
     motion_set_rotation(st->rotation);
-    display_set_wake_brightness(st->brightness);
-    if (display_is_on()) {
-        display_set_brightness(st->brightness);
-    }
+    power_apply_mode();                  /* CPU speed, motion sensor, brightness cap */
+    logger_settings_changed();           /* Low power mode pauses location logging   */
     if (st->ble_mode == BLE_MODE_OFF) {
         ble_set_advertising(false);
-    } else if (st->ble_mode == BLE_MODE_ALWAYS || power_screen_is_on()) {
+    } else if (st->ble_mode == BLE_MODE_ALWAYS || power_profile()->ble_always || power_screen_is_on()) {
         ble_set_advertising(true);
     }
     UI({ display_set_rotation(st->rotation); ui_refresh_settings(); });
@@ -456,6 +481,7 @@ void app_main(void)
     ESP_ERROR_CHECK(settings_init());
     settings_t *st = settings_get();
     timekeeper_init(st->tz_offset_min);
+    power_usage_boot();                  /* add the deep-sleep time to today's usage */
     buzzer_init();
     buzzer_set_muted(st->muted);
     buzzer_set_volume(st->volume);
@@ -470,6 +496,7 @@ void app_main(void)
         ESP_LOGE(TAG, "motion sensor unavailable");
     }
     activity_set_profile(st->step_goal, st->height_cm, st->weight_kg);
+    power_apply_mode();
     motion_set_raise_sensitivity(st->raise_sens);
     motion_set_rotation(st->rotation);
     if (lvgl_port_lock(0)) {
@@ -507,7 +534,8 @@ void app_main(void)
         display_power(false);
         power_set_headless(true);
     }
-    if (st->ble_mode == BLE_MODE_ALWAYS || (st->ble_mode == BLE_MODE_AUTO && screen)) {
+    if (st->ble_mode == BLE_MODE_ALWAYS ||
+        (st->ble_mode == BLE_MODE_AUTO && (screen || power_profile()->ble_always))) {
         ble_set_advertising(true);
     }
 
@@ -536,6 +564,7 @@ void app_main(void)
         next_tick += 1000000;
 
         /* ---- once a second ---- */
+        power_usage_tick();
         clockapps_tick();
         logger_tick();
 

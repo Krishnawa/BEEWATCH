@@ -19,6 +19,7 @@
  *    OTA      write        firmware image chunks
  *    SKY      notify       binary satellite list (sky view), every 2 s
  *    CONFIG   read/notify  JSON: every setting; change with "SET key value"
+ *    POWER    notify       battery history + power usage per day, after "POWER"
  * =============================================================================
  */
 #pragma once
@@ -45,6 +46,7 @@ typedef enum {
     BLE_EVT_OTA_PROGRESS,        /* firmware update running         */
     BLE_EVT_SETTINGS,            /* phone changed settings: apply   */
     BLE_EVT_GPS_DEMO,            /* GPS demo switched on/off        */
+    BLE_EVT_CAL_RAISE,           /* open raise-to-wake calibration  */
 } ble_event_t;
 
 /** arg: text for NOTIFY/WEATHER, else NULL. Called from the BLE task. */

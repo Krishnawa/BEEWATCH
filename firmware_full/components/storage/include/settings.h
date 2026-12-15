@@ -32,6 +32,8 @@ extern "C" {
 
 typedef enum { FACE_ANALOG = 0, FACE_DIGITAL, FACE_HYBRID, FACE_ADVENTURE, FACE_COUNT } face_t;
 typedef enum { BLE_MODE_OFF = 0, BLE_MODE_AUTO, BLE_MODE_ALWAYS } ble_mode_t;
+/* 0 = Normal so that settings saved by 1.1.0 (zeros here) mean Normal. */
+typedef enum { POWER_NORMAL = 0, POWER_PERFORMANCE, POWER_LOW, POWER_MODE_COUNT } power_mode_t;
 
 typedef struct {
     uint8_t  version;
@@ -55,7 +57,8 @@ typedef struct {
     /* ---- added in version 4 (older saved settings get defaults here) ---- */
     uint8_t  rotation;           /* screen rotation, quarter turns 0-3         */
     uint8_t  raise_sens;         /* raise-to-wake: 0 low, 1 normal, 2 high     */
-    uint8_t  spare[6];           /* room for new settings without a reset      */
+    uint8_t  power_mode;         /* power_mode_t (added in 1.2.0)              */
+    uint8_t  spare[5];           /* room for new settings without a reset      */
 } settings_t;
 
 #define ALARM_COUNT 4

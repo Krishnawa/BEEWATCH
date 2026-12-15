@@ -57,6 +57,7 @@ fun ToolsScreen() {
     var raw by remember { mutableStateOf("") }
     var release by remember { mutableStateOf<Updater.Release?>(null) }
     var dl by remember { mutableIntStateOf(-1) }
+    var dlWhat by remember { mutableStateOf("") }
 
     val pickBin = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) WatchLink.launch { WatchLink.updateFirmware(uri) }
@@ -100,7 +101,7 @@ fun ToolsScreen() {
             }
         }
 
-        Section("Updates", "Watch firmware goes over Bluetooth (OTA). If anything goes wrong the watch keeps its old version.") {
+        Section("Updates", "Check GitHub for the newest release. Watch firmware goes over Bluetooth (OTA); if anything goes wrong the watch keeps its old version. The app updates itself through Android's installer.") {
             val ctx = LocalContext.current
             val appVersion = remember {
                 try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "?" } catch (e: Exception) { "?" }
@@ -111,7 +112,7 @@ fun ToolsScreen() {
                 Text("Sending to the watch... $ota %", color = Honey)
                 LinearProgressIndicator(progress = { ota / 100f }, modifier = Modifier.fillMaxWidth(), color = Honey)
             } else if (dl >= 0) {
-                Text("Downloading firmware... $dl %", color = Sky)
+                Text("Downloading $dlWhat... $dl %", color = Sky)
                 LinearProgressIndicator(progress = { dl / 100f }, modifier = Modifier.fillMaxWidth(), color = Sky)
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -136,6 +137,7 @@ fun ToolsScreen() {
                             colors = ButtonDefaults.buttonColors(containerColor = if (fwNew) Good else CardBg),
                             onClick = {
                                 WatchLink.launch {
+                                    dlWhat = "firmware"
                                     dl = 0
                                     val bin = Updater.download(r.firmwareUrl) { dl = it }
                                     dl = -1
@@ -145,9 +147,27 @@ fun ToolsScreen() {
                         ) { Text(if (fwNew) "Update watch to ${r.version}" else "Re-install ${r.version} on the watch") }
                     }
                     if (r.apkUrl != null) {
-                        OutlinedButton(onClick = {
-                            ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(r.apkUrl)))
-                        }) { Text(if (appNew) "Download app ${r.version}" else "App is up to date (download again)") }
+                        Button(
+                            colors = ButtonDefaults.buttonColors(containerColor = if (appNew) Good else CardBg),
+                            onClick = {
+                                WatchLink.launch {
+                                    dlWhat = "app"
+                                    dl = 0
+                                    val apk = Updater.download(r.apkUrl) { dl = it }
+                                    dl = -1
+                                    if (apk == null || apk.size < 100_000) {
+                                        WatchLink.say("App download failed")
+                                    } else {
+                                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                            if (!Updater.installApk(ctx, apk)) {
+                                                WatchLink.say("Allow installs from BEEWATCH, then tap Update again")
+                                            }
+                                        }
+                                    }
+                                }
+                            },
+                        ) { Text(if (appNew) "Update app to ${r.version}" else "App is up to date (install again)") }
+                        Text("Android asks you to confirm the install. Your journeys and settings stay.", color = Muted, fontSize = 11.sp)
                     }
                 }
             }

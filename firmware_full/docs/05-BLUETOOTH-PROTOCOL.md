@@ -18,6 +18,7 @@ All share the base `be0e000X-8a3c-4f1e-9b6a-6d2f3c5a7e10`:
 | `06` | OTA | write | firmware image chunks |
 | `07` | SKY | notify | binary satellite list, every 2 s while subscribed (1.1+) |
 | `08` | CONFIG | read, notify | JSON with every setting; sent again after any change (1.1+) |
+| `09` | POWER | notify | battery history and power usage, after the `POWER` command (1.2+) |
 
 Ask for a 247-byte MTU after connecting (the STATUS JSON is ~220 bytes).
 
@@ -60,12 +61,15 @@ Ask for a 247-byte MTU after connecting (the STATUS JSON is ~220 bytes).
 | `OTA BEGIN <size>` / `OTA END` / `OTA ABORT` | firmware update, see below |
 | `SET <key> <value>` | change one setting, keys in the CONFIG table below, e.g. `SET face 3`. Saved at once; CONFIG is notified again |
 | `GET CFG` | send CONFIG again |
+| `POWER` | send the battery history and per-day usage on POWER (1.2+) |
+| `CAL RAISE` | open the raise-to-wake calibration on the watch; progress comes as events (1.2+) |
+| `CAL CLEAR` | forget the calibration, back to the standard detector |
 | `SIM ON` / `SIM OFF` | GPS demo: the watch invents a ride (real receiver off) to try screens indoors; not kept after a restart |
 | `REBOOT` | restart the watch |
 
 ## CONFIG (JSON, 1.1+)
 
-`{"bri":60,"face":0,"acc":0,"tmo":8,"dslp":60,"tz":330,"ble":1,"raise":1,"rsens":1,"chime":0,"mute":0,"h24":1,"gsync":1,"goal":8000,"trk":0,"hgt":170,"wgt":65,"vol":80,"rot":0,"sim":0}`
+`{"bri":60,"face":0,"acc":0,"tmo":8,"dslp":60,"tz":330,"ble":1,"raise":1,"rsens":1,"chime":0,"mute":0,"h24":1,"gsync":1,"goal":8000,"trk":0,"hgt":170,"wgt":65,"vol":80,"rot":0,"sim":0,"pwr":0}`
 
 | Key | Meaning | Range |
 |---|---|---|
@@ -83,6 +87,7 @@ Ask for a 247-byte MTU after connecting (the STATUS JSON is ~220 bytes).
 | `vol` | buzzer volume % | 10–100 |
 | `rot` | screen rotation in quarter turns (2 = 180°, for the other wrist) | 0–3 |
 | `sim` | GPS demo running (read-only here; use `SIM ON/OFF`) | |
+| `pwr` | power mode: 0 normal, 1 performance, 2 low power | 0–2 |
 
 ## SKY (binary, 1.1+)
 
@@ -110,7 +115,18 @@ next time, so only new points travel.
 ## EVENT (text)
 
 `FINDPHONE` (ring the phone), `FOUND` (watch user stopped find-me),
-`LOG CLEARED`, `OTA READY`, `OTA OK`, `OTA FAIL`, `ERR ...`.
+`LOG CLEARED`, `OTA READY`, `OTA OK`, `OTA FAIL`, `ERR ...`,
+`CAL START`, `CAL 1/3` … `CAL 3/3`, `CAL DONE`, `CAL FAILED`, `CAL CLEARED`.
+
+## POWER (binary, 1.2+)
+
+After `POWER` the watch sends, little-endian:
+
+| First byte | Packet |
+|---|---|
+| `1` | usage of one day: `[1][index]` + 40 bytes: `day` (local days since 1970), `screen_s`, `bri_sum` (brightness % × s), `awake_s`, `deep_s`, `gps_s`, `ble_s`, `adv_s`, `buzz_s` (all uint32), `wakes` (uint16), `mode`, pad. Index 0 = today, up to 7 days |
+| `2` | battery history: `[2][n]` + n × 8 bytes: `utc` uint32, `mv` uint16, `percent`, `charging` (oldest first, 1 point per 10 min, last 24 h) |
+| `3` | end + now: `[3][mode][percent][charging]`, `mv` uint16, `hours_left` int16, `drain` %/h × 100 uint16 |
 
 ## Firmware update over Bluetooth
 

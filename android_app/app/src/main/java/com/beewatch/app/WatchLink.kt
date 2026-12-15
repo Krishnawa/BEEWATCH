@@ -70,6 +70,16 @@ object WatchLink {
 
     lateinit var repo: TrackRepository
         private set
+    lateinit var battery: BatteryRepository
+        private set
+    private val _power = MutableStateFlow<PowerReport?>(null)
+    /** The last power report from the watch. */
+    val power: StateFlow<PowerReport?> = _power
+    private val _cal = MutableStateFlow<String?>(null)
+    /** Raise calibration progress from the watch: "CAL START", "CAL 2/3", "CAL DONE" ... */
+    val calibration: StateFlow<String?> = _cal
+    private val pwrDays = ArrayList<PowerDay>()
+    private val pwrHist = ArrayList<BatteryPoint>()
     private lateinit var app: Context
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -93,6 +103,7 @@ object WatchLink {
         if (::app.isInitialized) return
         app = ctx.applicationContext
         repo = TrackRepository(app)
+        battery = BatteryRepository(app)
     }
 
     private val prefs get() = app.getSharedPreferences("watch", Context.MODE_PRIVATE)
@@ -319,9 +330,11 @@ object WatchLink {
         enableNotify(Protocol.EVENT)
         enableNotify(Protocol.SKY)          // firmware 1.1+; harmless if missing
         enableNotify(Protocol.CONFIG)
+        enableNotify(Protocol.POWER)        // firmware 1.2+
         ch(Protocol.CONFIG)?.let { c -> op { it.readCharacteristic(c) } }
         _state.value = State.CONNECTED
         syncTime()
+        requestPower()
         say("Connected")
     }
 
@@ -331,6 +344,7 @@ object WatchLink {
             Protocol.STATUS -> WatchStatus.parse(String(value))?.let { _status.value = it }
             Protocol.SKY -> _sky.value = Satellite.parseList(value)
             Protocol.CONFIG -> WatchConfig.parse(String(value))?.let { _config.value = it }
+            Protocol.POWER -> handlePower(value)
             Protocol.LOG -> when (val p = LogPacket.parse(value)) {
                 is LogPacket.Records -> {
                     synchronized(logBuffer) { logBuffer.addAll(p.points) }
@@ -345,12 +359,57 @@ object WatchLink {
                 val text = String(value)
                 Log.i(TAG, "event: $text")
                 if (text.startsWith("OTA")) otaAnswer?.complete(text)
+                if (text.startsWith("CAL")) {
+                    _cal.value = text
+                    when (text) {
+                        "CAL DONE" -> say("Raise to wake calibrated")
+                        "CAL FAILED" -> say("Calibration failed: try again")
+                    }
+                }
                 if (text == "FINDPHONE") Ringer.start(app)
                 if (text == "FOUND") say("Watch found!")
                 _events.tryEmit(text)
             }
         }
     }
+
+    private fun handlePower(d: ByteArray) {
+        if (d.isEmpty()) return
+        val b = java.nio.ByteBuffer.wrap(d).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        when (b.get().toInt()) {
+            1 -> if (d.size >= 42) { b.get(); synchronized(pwrDays) { pwrDays.add(PowerDay.from(b)) } }
+            2 -> {
+                val n = b.get().toInt() and 0xFF
+                synchronized(pwrDays) { repeat(minOf(n, b.remaining() / 8)) { pwrHist.add(BatteryPoint.from(b)) } }
+            }
+            3 -> if (d.size >= 10) {
+                val mode = b.get().toInt() and 0xFF
+                val pct = b.get().toInt() and 0xFF
+                val chg = b.get().toInt() != 0
+                val mv = b.short.toInt() and 0xFFFF
+                val hl = b.short.toInt()
+                val drain = (b.short.toInt() and 0xFFFF) / 100.0
+                val (days, hist) = synchronized(pwrDays) {
+                    val r = ArrayList(pwrDays) to ArrayList(pwrHist)
+                    pwrDays.clear(); pwrHist.clear(); r
+                }
+                battery.addPoints(hist)
+                battery.setDays(days)
+                _power.value = PowerReport(days, hist, mode, pct, chg, mv, hl, drain)
+            }
+        }
+    }
+
+    /** Ask the watch for its battery history and power usage. */
+    suspend fun requestPower(): Boolean = command("POWER")
+
+    /** Open the raise-to-wake calibration on the watch. */
+    suspend fun startRaiseCalibration(): Boolean {
+        _cal.value = "CAL REQUESTED"
+        return command("CAL RAISE")
+    }
+
+    suspend fun clearRaiseCalibration() = command("CAL CLEAR")
 
     // --------------------------------------------------------------- commands
     suspend fun command(text: String): Boolean {

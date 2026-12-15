@@ -14,6 +14,7 @@
 #include "logger.h"
 #include "app.h"
 #include "settings.h"
+#include "power.h"
 #include "tracklog.h"
 #include "gnss.h"
 #include "timekeeper.h"
@@ -61,9 +62,15 @@ void logger_init(void)
     logger_settings_changed();
 }
 
+/* The logging interval in use: Low power mode pauses logging. */
+static uint16_t interval(void)
+{
+    return power_profile()->logging ? settings_get()->track_interval_s : 0;
+}
+
 void logger_settings_changed(void)
 {
-    uint16_t iv = settings_get()->track_interval_s;
+    uint16_t iv = interval();
     if (iv == 0) {
         s.next_log = 0;
         if (s_waiting) {
@@ -119,7 +126,7 @@ static void save_point(const gnss_state_t *g)
 void logger_tick(void)
 {
     time_t now = time(NULL);
-    uint16_t iv = settings_get()->track_interval_s;
+    uint16_t iv = interval();
 
     /* --- start a logging job when due --- */
     if (iv > 0 && !s_waiting && s.next_log && now >= s.next_log) {
@@ -156,7 +163,8 @@ void logger_tick(void)
     }
 
     /* --- daily clock sync from the satellites --- */
-    if (settings_get()->gps_daily_sync && !s_sync_job && now >= s.next_timesync) {
+    if (settings_get()->gps_daily_sync && !s_sync_job && now >= s.next_timesync &&
+        power_gps_sync_needed(now)) {
         s_sync_job = true;
         s_sync_start = now;
         gnss_request(GNSS_USER_TIMESYNC, true);
@@ -168,7 +176,7 @@ void logger_tick(void)
             s_sync_job = false;
             gnss_request(GNSS_USER_TIMESYNC, false);
             /* success: again tomorrow; failure (indoors?): try in 3 hours */
-            s.next_timesync = now + (synced ? TIMESYNC_EVERY_S : 3 * 3600);
+            s.next_timesync = now + (synced ? (time_t)power_profile()->gps_sync_every_s : 3 * 3600);
             ESP_LOGI(TAG, "GNSS clock sync %s", synced ? "done" : "failed (no fix)");
         }
     }
@@ -176,18 +184,23 @@ void logger_tick(void)
 
 bool logger_busy(void)
 {
-    uint16_t iv = settings_get()->track_interval_s;
+    uint16_t iv = interval();
     return s_waiting || s_sync_job || (iv > 0 && iv < CONTINUOUS_BELOW);
 }
 
 time_t logger_next_wake(void)
 {
     time_t best = 0;
-    if (settings_get()->track_interval_s > 0 && s.next_log) {
+    if (interval() > 0 && s.next_log) {
         best = s.next_log;
     }
-    if (settings_get()->gps_daily_sync && (best == 0 || s.next_timesync < best)) {
-        best = s.next_timesync;
+    time_t sync_at = s.next_timesync;
+    if (!power_gps_sync_needed(sync_at)) {
+        /* the phone (or GPS) set the clock recently: no need to wake for it */
+        sync_at = timekeeper_last_sync() + (time_t)power_profile()->gps_sync_every_s;
+    }
+    if (settings_get()->gps_daily_sync && (best == 0 || sync_at < best)) {
+        best = sync_at;
     }
     return best;
 }

@@ -20,13 +20,13 @@ The phone side is the Android app in [`../android_app/`](../android_app/).
 | **Time** | Clock set from GPS (aligned to the PPS pulse, < 1 ms) or from the phone. Daily automatic GPS clock sync. Time zones. 12 / 24 h. Keeps time in deep sleep with the 32.768 kHz crystal. |
 | **Alarms** | 4 alarms, days of the week, snooze. Wake the watch from deep sleep exactly on time. |
 | **Stopwatch & timer** | Stopwatch with laps; countdown timer with presets. Both keep running in deep sleep. Hourly chime. |
-| **Activity (MPU-6050)** | Step counter, distance, calories, active minutes, 7-day chart, daily goal with a tune, "time to move" nudge. Raise-to-wake, wrist flick, spirit level. |
+| **Activity (MPU-6050)** | Step counter, distance, calories, active minutes, 7-day chart, daily goal with a tune, "time to move" nudge. Raise-to-wake with **calibration to your own gesture** (Settings → Calibrate raise, steps in [docs/06](docs/06-POWER-AND-DEEP-SLEEP.md#raise-to-wake-calibration-12)), wrist flick, spirit level. |
 | **Battery** | Voltage, %, charging state, hours-left estimate, **24-hour graph** (percent or voltage). |
 | **Location tracking** | Saves your position every 1 / 5 / 15 / 30 / 60 min to flash (~48 000 points) even while the watch deep-sleeps between points. |
 | **Bluetooth (NimBLE)** | Android app: **every setting from the phone**, live satellites, journeys, live position + battery + steps, **find my watch (beeps)**, find my phone, download the location log for the map, set the clock and time zone, change the tracking interval, send messages and weather, **firmware update over Bluetooth**. |
 | **Sun & moon** | Sunrise, sunset, daylight length, sun position arc, moon phase. |
 | **Mini games** | Bee Dash (one-button flyer), Pollen Tilt (tilt to steer), Reflex (reaction time). Best scores saved. |
-| **Power** | Screen off after a few seconds, CPU naps (light sleep), **deep sleep** after a minute with wake-up by button, by raising your wrist, or by timer (alarm, timer, next location point, battery sample). |
+| **Power** | **Three power modes**: Performance (everything on, no deep sleep), Normal, Low power (just the time; GPS only if the clock could not be set any other way for 3 days). Usage per day (screen-on time, GPS, Bluetooth, sleep) for the app's battery page. Screen off after a few seconds, CPU naps (light sleep), **deep sleep** after a minute with wake-up by button, by raising your wrist, or by timer (alarm, timer, next location point, battery sample). |
 | **Sound** | First-power-on melody, alarm / timer / find-me tunes, game sounds, mute, **volume** 10–100 %. |
 | **Display** | Brightness, **rotation 0/90/180/270°** (180° = other wrist; the level and tilt game turn with it), 6 theme colours. |
 | **GPS demo** | Settings → GPS demo (or the app) makes the watch invent a ride and a sky full of satellites, to try the GPS page, the Adventure face and the app's map indoors. Points logged in demo mode are marked. |

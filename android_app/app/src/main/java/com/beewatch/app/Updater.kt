@@ -1,5 +1,10 @@
 package com.beewatch.app
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -71,6 +76,32 @@ object Updater {
         } catch (e: Exception) {
             null
         }
+    }
+
+    /**
+     * Hand a downloaded APK to Android's installer. Android shows its own
+     * "Update this app?" screen; the user taps Install. The first time,
+     * Android asks to allow installs from BEEWATCH (returns false then:
+     * allow it, come back and tap Update again).
+     */
+    fun installApk(ctx: Context, apk: ByteArray): Boolean {
+        if (!ctx.packageManager.canRequestPackageInstalls()) {
+            ctx.startActivity(
+                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+            return false
+        }
+        val dir = java.io.File(ctx.cacheDir, "updates").apply { mkdirs() }
+        val f = java.io.File(dir, "beewatch-app.apk")
+        f.writeBytes(apk)
+        val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", f)
+        ctx.startActivity(
+            Intent(Intent.ACTION_VIEW)
+                .setDataAndType(uri, "application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+        return true
     }
 
     /** true if version a is newer than b ("1.10.0" > "1.9.2"). */
