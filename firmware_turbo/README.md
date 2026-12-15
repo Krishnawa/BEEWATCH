@@ -39,6 +39,16 @@ If anything misbehaves, flash `firmware_full` again and nothing is lost
 - **If the watch does not start after a cable flash:** your flash chip may not
   support QIO. Flash `firmware_full` by cable; it uses the safe DIO mode.
 
+## Fixed in 1.3.1-turbo.2
+
+The first Turbo build reached 48+ fps but the buttons, face changes,
+Bluetooth commands and OTA stopped working while a face was animating. The
+two drawing threads ran at a higher priority than the watch's main loop
+(which handles buttons, settings and update commands) and kept both cores
+busy, so the main loop never ran. They now run at the lowest priority:
+everything else goes first and drawing uses the time that is left.
+(`CONFIG_LV_DRAW_THREAD_PRIO=0` in `sdkconfig.defaults`.)
+
 ## What to expect
 
 On the Chrono face with the FPS counter on, the second hand should now
