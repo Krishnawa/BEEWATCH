@@ -1,5 +1,6 @@
 # Publishes a GitHub release when a tag like v1.1.0 is pushed:
 #   git tag v1.1.0 && git push origin v1.1.0
+# or when a release is created on github.com (Releases -> Draft a new release).
 # The release gets the watch firmware (for the app's "Check GitHub" OTA
 # update) and the Android app. Text comes from .github/release-notes.md.
 name: Release
@@ -7,6 +8,8 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  release:
+    types: [published]       # or: create the release on GitHub, files get attached
   workflow_dispatch:
 
 permissions:
