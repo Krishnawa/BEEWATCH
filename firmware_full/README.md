@@ -1,0 +1,90 @@
+# BEEWATCH MK-2 full firmware (ESP-IDF + LVGL + Bluetooth)
+
+This folder is the **complete watch firmware** from the firmware plan. It
+uses every part of the board and builds on the verified bring-up project in
+[`../firmware/`](../firmware/) (same pin map, same display and button drivers).
+`firmware/` stays as the simple hardware test; this is the everyday watch.
+
+The phone side is the Android app in [`../android_app/`](../android_app/).
+
+> **Status:** compiles cleanly with ESP-IDF v6.1.1 + LVGL 9.6 (about 1.2 MB,
+> 21 % of the app slot free). Not yet tested on the watch: follow the test
+> checklist in [docs/04-BUILD-FLASH-TEST.md](docs/04-BUILD-FLASH-TEST.md).
+
+## What it does
+
+| Area | Features |
+|---|---|
+| **Watch faces** | Analog (sweeping second hand), Digital (big 1.4x digits), Hybrid. Step-goal ring around the edge, battery arc, Bluetooth / GPS / alarm / charging icons, date, weather from the phone. Flashlight. |
+| **GPS (RYS8830)** | Position page with coordinates, altitude, speed, satellites used / in view, HDOP, time to first fix. **Turns green when there is a fix**, amber while searching. Sky view (where each satellite is, colour per system), signal-strength bars. |
+| **Time** | Clock set from GPS (aligned to the PPS pulse, < 1 ms) or from the phone. Daily automatic GPS clock sync. Time zones. 12 / 24 h. Keeps time in deep sleep with the 32.768 kHz crystal. |
+| **Alarms** | 4 alarms, days of the week, snooze. Wake the watch from deep sleep exactly on time. |
+| **Stopwatch & timer** | Stopwatch with laps; countdown timer with presets. Both keep running in deep sleep. Hourly chime. |
+| **Activity (MPU-6050)** | Step counter, distance, calories, active minutes, 7-day chart, daily goal with a tune, "time to move" nudge. Raise-to-wake, wrist flick, spirit level. |
+| **Battery** | Voltage, %, charging state, hours-left estimate, **24-hour graph** (percent or voltage). |
+| **Location tracking** | Saves your position every 1 / 5 / 15 / 30 / 60 min to flash (~48 000 points) even while the watch deep-sleeps between points. |
+| **Bluetooth (NimBLE)** | Android app: live position + battery + steps, **find my watch (beeps)**, find my phone, download the location log for the map, set the clock and time zone, change the tracking interval, send messages and weather, **firmware update over Bluetooth**. |
+| **Sun & moon** | Sunrise, sunset, daylight length, sun position arc, moon phase. |
+| **Mini games** | Bee Dash (one-button flyer), Pollen Tilt (tilt to steer), Reflex (reaction time). Best scores saved. |
+| **Power** | Screen off after a few seconds, CPU naps (light sleep), **deep sleep** after a minute with wake-up by button, by raising your wrist, or by timer (alarm, timer, next location point, battery sample). |
+| **Sound** | First-power-on melody, alarm / timer / find-me tunes, game sounds, mute. |
+
+## Button controls
+
+| | Short press | Long press (0.6 s) | Hold (2 s) |
+|---|---|---|---|
+| **BTN1** (SW1, GPIO0) | Next page | Previous page | Watch face |
+| **BTN2** (SW2, GPIO1) | Page action (see below) | Second page action | |
+| **Both for 5 s** | Restart | | |
+
+When the screen is off, any press only wakes it.
+
+| Page | BTN2 short | BTN2 long |
+|---|---|---|
+| Watch face | Next face style | Flashlight on/off |
+| GPS | Position → Sky → Signals | Save this position to the log now |
+| Activity | Today ↔ 7-day chart | |
+| Stopwatch | Start / stop | Lap (running) / reset (stopped) |
+| Timer | Start / pause | Next preset (stopped) / cancel (running) |
+| Alarms | Select next alarm | Edit it (then BTN1 = next field, BTN2 = +1, hold BTN1 = save) |
+| Battery | Graph: percent ↔ voltage | |
+| Phone | Logging interval Off → 1 → 5 → 15 → 30 → 60 min | Ring my phone |
+| Sun & moon | | |
+| Level | Set zero | Clear zero |
+| Games | Next game | Play (BTN2 = action, hold BTN1 = quit) |
+| Settings | Next setting | Change it |
+
+Ringing alarm: **BTN1 = snooze 5 min, BTN2 = stop.** Find-my-watch: any button stops it.
+
+## Quick start
+
+```bash
+cd ~/git/BEEWATCH/firmware_full
+. ~/esp/esp-idf-v6.1.1/export.sh
+idf.py set-target esp32s3               # only the first time
+idf.py build
+idf.py -p /dev/ttyACM0 flash monitor    # Ctrl+] to leave the monitor
+```
+
+The first build downloads LVGL and the display drivers (as in `firmware/`).
+
+## The guides
+
+1. [docs/01-SETUP.md](docs/01-SETUP.md): what to install (same as `firmware/`, plus the Android app tools)
+2. [docs/02-FOLDER-STRUCTURE.md](docs/02-FOLDER-STRUCTURE.md): every folder and file, and the flash layout
+3. [docs/03-CODE-WALKTHROUGH.md](docs/03-CODE-WALKTHROUGH.md): how the code works, component by component
+4. [docs/04-BUILD-FLASH-TEST.md](docs/04-BUILD-FLASH-TEST.md): build, flash, the hardware test checklist, troubleshooting
+5. [docs/05-BLUETOOTH-PROTOCOL.md](docs/05-BLUETOOTH-PROTOCOL.md): the Bluetooth service the app talks to
+6. [docs/06-POWER-AND-DEEP-SLEEP.md](docs/06-POWER-AND-DEEP-SLEEP.md): power states, wake-up sources, battery life
+7. [docs/07-FEATURES.md](docs/07-FEATURES.md): the plan's full feature list, what is done and what is next
+
+## Versions used
+
+| Thing | Version |
+|---|---|
+| ESP-IDF | v6.1.1 |
+| LVGL | 9.6.0 |
+| esp_lvgl_port | 2.9.3 |
+| esp_lcd_gc9a01 | 2.0.4 |
+| Bluetooth stack | NimBLE (inside ESP-IDF) |
+| Chip | ESP32-S3FH4R2 (4 MB flash, 2 MB PSRAM) |
