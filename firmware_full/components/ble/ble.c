@@ -487,7 +487,13 @@ static void run_command(char *c)
         s_cfg_dirty = true;
         emit(BLE_EVT_GPS_DEMO, NULL);
     } else if (strcmp(c, "REBOOT") == 0) {
-        esp_restart();
+        /* 1.4: answer first, then let the main loop restart (it saves the
+         * step count and shows "Restarting"). */
+        ble_send_event("REBOOTING");
+        emit(BLE_EVT_REBOOT, NULL);
+    } else if (strcmp(c, "SHUTDOWN") == 0) {
+        ble_send_event("SHUTTING DOWN");
+        emit(BLE_EVT_SHUTDOWN, NULL);
     } else {
         ble_send_event("ERR unknown command");
     }

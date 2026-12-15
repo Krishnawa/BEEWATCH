@@ -371,6 +371,9 @@ object WatchLink {
                 }
                 if (text == "FINDPHONE") Ringer.start(app)
                 if (text == "FOUND") say("Watch found!")
+                // 1.4: answers to Restart / Turn off
+                if (text == "REBOOTING") say("The watch is restarting")
+                if (text == "SHUTTING DOWN") say("The watch is turning off. To turn it on, hold both buttons for about 3 seconds.")
                 _events.tryEmit(text)
             }
         }
@@ -445,6 +448,12 @@ object WatchLink {
     }
 
     suspend fun findWatch(on: Boolean) = command(if (on) "FIND" else "FIND STOP")
+
+    /** Restart the watch (1.4; older watches restart too, just without the message). */
+    suspend fun rebootWatch() = command("REBOOT")
+
+    /** Turn the watch off (1.4). Only holding both of its buttons turns it on again. */
+    suspend fun shutdownWatch() = command("SHUTDOWN")
     suspend fun setTrackInterval(seconds: Int) = command("TRACK $seconds")
     suspend fun gpsLive(on: Boolean) = command(if (on) "GPS ON" else "GPS OFF")
     suspend fun markNow() = command("MARK")

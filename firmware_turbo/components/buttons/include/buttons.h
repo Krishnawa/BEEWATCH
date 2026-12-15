@@ -20,7 +20,7 @@
  *    SHORT  - released before 600 ms           -> "next"
  *    LONG   - still held at 600 ms (sent once) -> "select"
  *    HOLD   - still held at 2 s   (sent once)  -> "back / home"
- *    BOTH_5S- both buttons held for 5 s        -> "reboot"
+ *    BOTH   - both buttons held for 3 s        -> "turn the watch off"
  * =============================================================================
  */
 #pragma once
@@ -48,7 +48,7 @@ typedef enum {
     BTN_EVT_SHORT,      /* quick press-and-release                       */
     BTN_EVT_LONG,       /* held for 600 ms                               */
     BTN_EVT_HOLD,       /* held for 2 s                                  */
-    BTN_EVT_BOTH_5S,    /* both held for 5 s (button field = BTN_1)      */
+    BTN_EVT_BOTH,       /* both held for 3 s (button field = BTN_1)      */
 } button_event_type_t;
 
 /** One "letter" in the queue. */

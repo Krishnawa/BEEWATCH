@@ -95,7 +95,7 @@ The phone side is the Android app in [`../android_app/`](../android_app/).
 |---|---|---|---|
 | **BTN1** (SW1, GPIO0) | Next page | Previous page | Watch face |
 | **BTN2** (SW2, GPIO1) | Page action (see below) | Second page action | |
-| **Both for 5 s** | Restart | | |
+| **Both for 3 s** | Turn the watch **off**. Off: hold both ~3 s to turn **on** (1.4) | | |
 
 When the screen is off, any press only wakes it.
 

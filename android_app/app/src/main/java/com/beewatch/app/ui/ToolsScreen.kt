@@ -204,6 +204,16 @@ fun ToolsScreen() {
             }
         }
 
+        Section("Watch power", "Restart the watch, or turn it off to save the battery (for storage or travel). " +
+                "Turned off, it uses almost nothing, but alarms and location logging stop. " +
+                "To turn it on again, hold BOTH watch buttons for about 3 seconds. " +
+                "Holding both buttons for 3 s while it runs also turns it off.") {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(enabled = connected, onClick = { confirm = "reboot" }) { Text("Restart watch") }
+                OutlinedButton(enabled = connected, onClick = { confirm = "shutdown" }) { Text("Turn watch off") }
+            }
+        }
+
         Section("Data", null) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(enabled = connected, onClick = { confirm = "watch" }) { Text("Clear watch log") }
@@ -221,15 +231,32 @@ fun ToolsScreen() {
     }
 
     confirm?.let { what ->
+        // One dialog for every "are you sure?" on this screen.
+        val (title, body, action) = when (what) {
+            "reboot" -> Triple("Restart the watch?",
+                "It saves today's steps, restarts and connects again after a few seconds.", "Restart")
+            "shutdown" -> Triple("Turn the watch off?",
+                "Alarms, timers and location logging stop while it is off. " +
+                    "To turn it on, hold BOTH watch buttons for about 3 seconds.", "Turn off")
+            "watch" -> Triple("Delete the log on the watch?",
+                "This cannot be undone. Download first if you want to keep it.", "Delete")
+            else -> Triple("Delete the track on this phone?",
+                "This cannot be undone. Download first if you want to keep it.", "Delete")
+        }
         AlertDialog(
             onDismissRequest = { confirm = null },
-            title = { Text(if (what == "watch") "Delete the log on the watch?" else "Delete the track on this phone?") },
-            text = { Text("This cannot be undone. Download first if you want to keep it.") },
+            title = { Text(title) },
+            text = { Text(body) },
             confirmButton = {
                 Button(colors = ButtonDefaults.buttonColors(containerColor = Bad), onClick = {
-                    if (what == "watch") WatchLink.launch { WatchLink.clearWatchLog() } else WatchLink.repo.clear()
+                    when (what) {
+                        "reboot" -> WatchLink.launch { WatchLink.rebootWatch() }
+                        "shutdown" -> WatchLink.launch { WatchLink.shutdownWatch() }
+                        "watch" -> WatchLink.launch { WatchLink.clearWatchLog() }
+                        else -> WatchLink.repo.clear()
+                    }
                     confirm = null
-                }) { Text("Delete") }
+                }) { Text(action) }
             },
             dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } },
         )

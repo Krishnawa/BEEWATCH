@@ -18,6 +18,14 @@
  *  We do NOT deep-sleep while: the phone is connected, Bluetooth is set to
  *  "Always", the GNSS is working for the logger, a tune is playing, a game
  *  is running, or deep sleep is disabled in Settings.
+ *
+ *  "Off" (1.4): the same deep sleep, but with ONLY the two buttons as a
+ *  wake-up source and a note in RTC memory saying "I am off". The ESP32-S3
+ *  cannot wait for "both pins low" in hardware (only the old ESP32 could):
+ *  it wakes when EITHER button goes down. So on every wake-up while off,
+ *  power_off_check() looks at the buttons for 1.5 s with the screen dark.
+ *  Both held -> the watch starts normally. Anything else -> straight back
+ *  to sleep, about 1 s after the press (most of that is the chip starting).
  * =============================================================================
  */
 #include "power.h"
@@ -43,9 +51,19 @@
 #include "driver/rtc_io.h"
 #include "esp_lvgl_port.h"
 #include "esp_pm.h"
+#include "esp_attr.h"
 #include "timekeeper.h"
 
 static const char *TAG = "power";
+
+/* "Off" note in RTC memory. RTC_DATA_ATTR memory survives deep sleep but is
+ * cleared by a real power-on or a reset, so a reset always turns the watch
+ * back on: a safe way out. */
+#define OFF_MAGIC        0x0FFBEE00u
+#define ON_HOLD_MS       1500          /* both held this long (after start-up) */
+#define ON_PAIR_MS       600           /* time to get the 2nd button down too  */
+static RTC_DATA_ATTR uint32_t s_off_note;
+static bool s_switched_on;             /* this start = turned on with the buttons */
 
 #define HEADLESS_SLEEP_S 15            /* dark wake-ups: back to sleep after */
 
@@ -149,7 +167,9 @@ wake_reason_t power_wake_reason(void)
 {
     /* A bit mask: bit N set = wake-up cause N happened. */
     uint32_t causes = esp_sleep_get_wakeup_causes();
-    if (causes & (1UL << ESP_SLEEP_WAKEUP_EXT1)) {
+    if (s_switched_on) {
+        s_wake = WAKE_POWER_ON;              /* turned on: start like a power-on */
+    } else if (causes & (1UL << ESP_SLEEP_WAKEUP_EXT1)) {
         uint64_t pins = esp_sleep_get_ext1_wakeup_status();
         bool btn = pins & ((1ULL << BOARD_BTN1) | (1ULL << BOARD_BTN2));
         s_wake = (!btn && (pins & (1ULL << BOARD_IMU_INT))) ? WAKE_MOTION : WAKE_BUTTON;
@@ -275,6 +295,79 @@ void power_deep_sleep_now(bool allow_motion_wake)
     }
     vTaskDelay(pdMS_TO_TICKS(20));          /* let the log line leave the UART */
     esp_deep_sleep_start();
+}
+
+/* ---- "Off" (1.4) --------------------------------------------------------- */
+
+static bool btn_down(int gpio) { return gpio_get_level(gpio) == 0; }
+
+/* The last step of "off": buttons are the ONLY wake-up, then sleep. */
+static void off_sleep(void)
+{
+    s_off_note = OFF_MAGIC;
+    esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);   /* no timer, no motion */
+    esp_sleep_enable_ext1_wakeup_io((1ULL << BOARD_BTN1) | (1ULL << BOARD_BTN2),
+                                    ESP_EXT1_WAKEUP_ANY_LOW);
+    /* keep the battery divider OFF (its pin level is held through sleep) */
+    gpio_hold_en(BOARD_BAT_SENSE_EN);
+    gpio_deep_sleep_hold_en();
+    /* A button still down would wake us at once: wait until both are up. */
+    while (btn_down(BOARD_BTN1) || btn_down(BOARD_BTN2)) {
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+    vTaskDelay(pdMS_TO_TICKS(50));           /* contact bounce + last log line */
+    esp_deep_sleep_start();
+}
+
+void power_shutdown(void)
+{
+    ESP_LOGI(TAG, "turning OFF: hold both buttons for about 3 s to turn on");
+    power_screen(false);
+    ble_set_advertising(false);
+    gnss_request(0xFF, false);              /* GNSS power switch off */
+    battery_save();
+    battery_usage_sleeping((uint32_t)time(NULL));
+    motion_prepare_deep_sleep(false);       /* sensor to sleep, no motion wake */
+    gpio_set_level(BOARD_BAT_SENSE_EN, 0);
+    off_sleep();
+}
+
+bool power_off_check(void)
+{
+    if (s_off_note != OFF_MAGIC) {
+        return false;                       /* not off: a normal start */
+    }
+    /* The wake-up left the button pins in "RTC" mode: give them back to
+     * the normal GPIO block so we can read them. */
+    rtc_gpio_deinit(BOARD_BTN1);
+    rtc_gpio_deinit(BOARD_BTN2);
+    const gpio_config_t io = {
+        .pin_bit_mask = (1ULL << BOARD_BTN1) | (1ULL << BOARD_BTN2),
+        .mode = GPIO_MODE_INPUT, .pull_up_en = GPIO_PULLUP_ENABLE,
+    };
+    gpio_config(&io);
+
+    /* Give the user a moment to get the second button down too ... */
+    int ms = 0;
+    while (ms < ON_PAIR_MS && !(btn_down(BOARD_BTN1) && btn_down(BOARD_BTN2)) &&
+           (btn_down(BOARD_BTN1) || btn_down(BOARD_BTN2))) {
+        vTaskDelay(pdMS_TO_TICKS(10));
+        ms += 10;
+    }
+    /* ... then both must stay down for ON_HOLD_MS. */
+    int held = 0;
+    while (held < ON_HOLD_MS && btn_down(BOARD_BTN1) && btn_down(BOARD_BTN2)) {
+        vTaskDelay(pdMS_TO_TICKS(10));
+        held += 10;
+    }
+    if (held < ON_HOLD_MS) {
+        ESP_LOGI(TAG, "off: not both buttons held, back to sleep");
+        off_sleep();                        /* never returns */
+    }
+    ESP_LOGI(TAG, "both buttons held: turning ON");
+    s_off_note = 0;
+    s_switched_on = true;
+    return true;
 }
 
 void power_tick(void)

@@ -53,6 +53,8 @@ typedef enum {
     APP_EVT_OTA,
     APP_EVT_SETTINGS,       /* settings changed (a = 1: by the phone) */
     APP_EVT_CAL,            /* raise calibration: a = 0 open, 1 progress, 2 done, 3 failed */
+    APP_EVT_REBOOT,         /* the app asked for a restart (1.4)      */
+    APP_EVT_SHUTDOWN,       /* the app asked to turn the watch off (1.4) */
 } app_evt_type_t;
 
 typedef struct {

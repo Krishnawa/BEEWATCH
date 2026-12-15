@@ -81,6 +81,42 @@ within your usual raise time. Low / Normal / High sensitivity still loosens
 or tightens it. Hold BTN1 to cancel; the app's **Reset** goes back to the
 standard detector. Redo it after changing wrist or screen rotation.
 
+## Turning the watch off and on (1.4+)
+
+The watch has no power switch, so **"off" is the deepest sleep the chip has,
+with every alarm clock removed.**
+
+| | How |
+|---|---|
+| **Turn off** | hold **both** buttons for **3 s** ("Turning off" appears, a short beep), then let go. Or app → Tools → Watch power → **Turn watch off**. |
+| **Turn on** | hold **both** buttons for **about 3 s** until the screen lights and the start-up tune plays. |
+| **Restart** | app → Tools → Watch power → **Restart watch**. (Before 1.4, holding both buttons for 5 s restarted the watch; that gesture now turns it off.) |
+| **Emergency way back** | any real reset starts the watch normally: a reset from the PC over USB (`idf.py monitor`, esptool), a cable flash, or the battery being disconnected. |
+
+**While off:** screen, GPS, Bluetooth and the motion sensor are all off, and
+nothing wakes the chip on a timer. So **alarms, the countdown timer, hourly
+chime, step counting and location logging stop** until you turn it on. The
+clock keeps running (the chip's RTC counts on), so the time is right when it
+comes back.
+
+**Why "about 3 s" to turn on, and what a single press does.** The ESP32-S3
+can only be woken by "*any* of these pins goes low"; the "*all* pins low" mode
+existed only on the original ESP32. So any press of either button wakes the
+chip. The firmware then (screen still dark) checks: are both buttons down,
+and do they stay down for 1.5 s? If yes, it starts normally. If not, it goes
+straight back to sleep. Starting the chip takes about 0.9 s before our code
+runs, so the whole hold is about 2.5 to 3 s. An accidental press in a pocket
+costs about 1 s of the chip running (roughly 0.01 mAh), nothing more.
+
+Both pins *can* wake the chip: GPIO0 and GPIO1 are "RTC" pins on the
+ESP32-S3 (GPIO0 to GPIO21 all are). GPIO0 is also the BOOT pin, but it is only
+read for that at a real power-on or reset, not when waking from deep sleep, so
+holding SW1 to turn the watch on does not drop it into download mode.
+
+Code: `power_shutdown()`, `power_off_check()` and `off_sleep()` in
+`main/power.c`; the "off" note is a variable in RTC memory (`s_off_note`) that
+survives deep sleep but is wiped by a reset.
+
 ## The rules (`main/power.c`)
 
 1. **Screen off** after *Settings → Screen timeout* (default 8 s) without a
@@ -100,7 +136,7 @@ standard detector. Redo it after changing wrist or screen rotation.
 
 | Source | Pins / setting | What the watch does |
 |---|---|---|
-| Button | GPIO0, GPIO1 (ext1, any low) | screen on |
+| Button | GPIO0, GPIO1 (ext1, any low) | screen on. When the watch is **off**: start only if both are held (see above) |
 | Motion | GPIO13 from the MPU-6050 (ext1, any low) | facing you → screen on; else count steps quietly |
 | Timer | earliest of: alarm, snooze, countdown end, next log point, daily GPS sync, hourly chime, battery sample (30 min) | do the job; ring for alarms/timer |
 

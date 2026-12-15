@@ -148,6 +148,8 @@ static void on_ble(ble_event_t e, const char *arg)
     case BLE_EVT_SETTINGS:       app_post(APP_EVT_SETTINGS, 1, 0); break;
     case BLE_EVT_GPS_DEMO:       app_post(APP_EVT_SETTINGS, 2, 0); break;
     case BLE_EVT_CAL_RAISE:      app_post(APP_EVT_CAL, 0, 0); break;
+    case BLE_EVT_REBOOT:         app_post(APP_EVT_REBOOT, 0, 0); break;
+    case BLE_EVT_SHUTDOWN:       app_post(APP_EVT_SHUTDOWN, 0, 0); break;
     case BLE_EVT_WEATHER:
         parse_weather(arg);
         app_post(APP_EVT_WEATHER, 0, 0);
@@ -216,10 +218,38 @@ static void close_overlay(void)
     UI(ui_overlay_close());
 }
 
+/* ---- restart and off (1.4) ---------------------------------------------------
+ * Both save the step count and battery history first, and show a message so
+ * you can see the watch understood. */
+static void restart_watch(void)
+{
+    wake_screen();
+    UI(ui_toast(LV_SYMBOL_REFRESH, "Restarting", 0xFFB300));
+    activity_save();
+    battery_save();
+    vTaskDelay(pdMS_TO_TICKS(800));
+    esp_restart();
+}
+
+static void turn_off_watch(void)
+{
+    wake_screen();
+    UI(ui_toast(LV_SYMBOL_POWER, "Turning off", 0xEF4444));
+    buzzer_play(TUNE_DISCONNECT);            /* a short "goodbye" */
+    vTaskDelay(pdMS_TO_TICKS(1200));         /* time to read it and hear it */
+    power_shutdown();                        /* waits for the buttons to be let go */
+}
+
 /* ---- button handling ------------------------------------------------------- */
 static void handle_button(button_id_t b, button_event_type_t t)
 {
     power_user_activity();
+
+    /* Both buttons held for 3 s: turn the watch off. Checked first, so it
+     * works whatever is on the screen, even when the screen was off. */
+    if (t == BTN_EVT_BOTH) {
+        turn_off_watch();
+    }
 
     /* Screen off: the first press only wakes the screen. */
     if (!power_screen_is_on()) {
@@ -234,14 +264,6 @@ static void handle_button(button_id_t b, button_event_type_t t)
             s_swallow = false;
         }
         return;
-    }
-
-    if (t == BTN_EVT_BOTH_5S) {
-        UI(ui_toast(LV_SYMBOL_REFRESH, "Restarting", 0xFFB300));
-        activity_save();
-        battery_save();
-        vTaskDelay(pdMS_TO_TICKS(800));
-        esp_restart();
     }
 
     /* An overlay is showing: buttons answer it. */
@@ -437,6 +459,14 @@ static void handle_event(const app_evt_t *e)
         break;
     }
 
+    case APP_EVT_REBOOT:                     /* from the app (1.4) */
+        restart_watch();
+        break;
+
+    case APP_EVT_SHUTDOWN:                   /* from the app (1.4) */
+        turn_off_watch();
+        break;
+
     case APP_EVT_NEW_DAY:
     case APP_EVT_OTA:
         break;
@@ -469,6 +499,9 @@ void app_apply_settings(void)
 /* ---- app_main ---------------------------------------------------------------- */
 void app_main(void)
 {
+    /* 1.4: if the watch was turned OFF, this goes straight back to sleep
+     * unless both buttons are held. Must come before anything else. */
+    bool switched_on = power_off_check();
     wake_reason_t wake = power_wake_reason();
     ESP_LOGI(TAG, "BEEWATCH MK-2 full firmware, wake reason: %s", power_wake_reason_name());
 
@@ -539,8 +572,8 @@ void app_main(void)
     if (screen) {
         power_screen(true);
         if (wake == WAKE_POWER_ON) {
-            if (esp_reset_reason() == ESP_RST_POWERON) {
-                buzzer_play(TUNE_POWER_ON);         /* first power-on melody */
+            if (esp_reset_reason() == ESP_RST_POWERON || switched_on) {
+                buzzer_play(TUNE_POWER_ON);         /* power-on melody */
             }
             vTaskDelay(pdMS_TO_TICKS(1800));         /* enjoy the splash      */
             UI(ui_go_home());

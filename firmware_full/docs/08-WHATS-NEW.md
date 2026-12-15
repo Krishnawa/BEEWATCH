@@ -34,6 +34,42 @@ A few words used below:
 
 ---
 
+## Version 1.4.0: turn the watch off and on, restart from the app
+
+**What you asked for:** a way to switch the watch off (for storage, travel,
+or when the battery should last), and Restart / Shut down in the app.
+
+**How to use it:**
+
+| | On the watch | In the app (Tools → Watch power) |
+|---|---|---|
+| Turn off | hold **both** buttons **3 s**, then let go | **Turn watch off** (asks first) |
+| Turn on | hold **both** buttons **about 3 s** | (the phone cannot wake a watch that is off) |
+| Restart | (a reset from the PC over USB) | **Restart watch** (asks first) |
+
+**How it works:** there is no power switch on the board, so "off" is the
+chip's deep sleep with *only* the buttons as a wake-up: no timer, no motion
+sensor. The ESP32-S3 can wake on "either button", not on "both buttons", so
+every press wakes it for about a second with the screen dark; the firmware
+checks whether both buttons are held for 1.5 s, and if not, goes back to
+sleep. Full explanation: [06 – Turning the watch off and on](06-POWER-AND-DEEP-SLEEP.md#turning-the-watch-off-and-on-14).
+
+**Changed:** holding both buttons used to *restart* the watch after 5 s. It
+now *turns it off* after 3 s. While both are held, neither button's own long
+press fires any more, so the page you are on does not react to the gesture.
+
+| Change | Where |
+|---|---|
+| Both buttons 3 s → `BTN_EVT_BOTH` (was 5 s restart); single long presses suppressed while both are down; a hold that is still going at start-up is ignored, so turning on does not turn off again | `components/buttons/buttons.c` |
+| `power_shutdown()`, `power_off_check()` (first thing in `app_main`), the "off" note in RTC memory | `main/power.c` |
+| "Turning off" / "Restarting" messages, start-up tune after turning on | `main/main.c` |
+| Bluetooth `SHUTDOWN` (new) and `REBOOT` (now answers first and saves steps) | `components/ble/ble.c`, [05](05-BLUETOOTH-PROTOCOL.md) |
+| App: Tools → **Watch power** with Restart / Turn off and a confirmation | `android_app/.../ui/ToolsScreen.kt`, `WatchLink.kt` |
+
+The Turbo edition has the same changes (1.4.0-turbo).
+
+---
+
 ## Version 1.3.1: why the counter stopped at 18 fps, and the fix
 
 **What you saw:** the FPS counter never went above about 18.

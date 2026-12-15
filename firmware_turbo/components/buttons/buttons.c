@@ -37,7 +37,7 @@ static const char *TAG = "buttons";
 #define DEBOUNCE_MS    30      /* a change must last this long to count     */
 #define LONG_MS        600     /* "long press" threshold                     */
 #define HOLD_MS        2000    /* "hold" threshold                           */
-#define BOTH_MS        5000    /* both buttons -> reboot request             */
+#define BOTH_MS        3000    /* both buttons -> "turn the watch off" (1.4) */
 #define QUEUE_LEN      16      /* how many events can wait in the letterbox */
 
 /* ---- What we remember about each button ---------------------------------- */
@@ -111,6 +111,13 @@ static void poll_buttons(void *arg)
         }
 
         /* --- While held: count time, fire LONG and HOLD once each --- */
+        /* 1.4: while BOTH buttons are down this is the "off" gesture, not a
+         * long press of either one. Mark LONG/HOLD as already sent, so the
+         * pages do not react and no SHORT comes on release. */
+        if (s_btn[BTN_1].down && s_btn[BTN_2].down) {
+            b->long_sent = true;
+            b->hold_sent = true;
+        }
         if (b->down) {
             b->held_ms += POLL_MS;
             if (!b->long_sent && b->held_ms >= LONG_MS) {
@@ -124,12 +131,12 @@ static void poll_buttons(void *arg)
         }
     }
 
-    /* --- Both buttons together for 5 s --- */
+    /* --- Both buttons together for 3 s --- */
     if (s_btn[BTN_1].down && s_btn[BTN_2].down) {
         s_both_ms += POLL_MS;
         if (!s_both_sent && s_both_ms >= BOTH_MS) {
             s_both_sent = true;
-            post(BTN_1, BTN_EVT_BOTH_5S);
+            post(BTN_1, BTN_EVT_BOTH);
         }
     } else {
         s_both_ms   = 0;
@@ -164,6 +171,10 @@ esp_err_t buttons_init(QueueHandle_t *out_queue)
         s_btn[i].raw_ms = DEBOUNCE_MS;
         s_btn[i].long_sent = s_btn[i].hold_sent = raw;   /* ignore this press */
     }
+    /* Both still held at start-up = the user just turned the watch ON with
+     * them. Ignore that hold, or it would count on and turn the watch OFF
+     * again. It re-arms as soon as a button is let go. */
+    s_both_sent = s_btn[BTN_1].down && s_btn[BTN_2].down;
 
     /* 4. The 10 ms periodic timer. */
     const esp_timer_create_args_t targs = {
@@ -198,7 +209,7 @@ const char *buttons_event_name(button_event_type_t type)
     case BTN_EVT_SHORT:   return "SHORT";
     case BTN_EVT_LONG:    return "LONG";
     case BTN_EVT_HOLD:    return "HOLD";
-    case BTN_EVT_BOTH_5S: return "BOTH 5s";
+    case BTN_EVT_BOTH:    return "BOTH 3s";
     }
     return "?";
 }

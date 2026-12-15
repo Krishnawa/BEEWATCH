@@ -90,6 +90,21 @@ void power_usage_tick(void);
 /** Go to deep sleep right now (critical battery). Never returns. */
 void power_deep_sleep_now(bool allow_motion_wake);
 
+/* ---- "Off" (1.4) -----------------------------------------------------------
+ *  The watch has no power switch, so "off" is the deepest sleep the chip
+ *  has, with every timer wake-up removed: no alarms, no logging, no motion
+ *  wake. Only the two buttons can wake it, and then only if BOTH are held.
+ * ------------------------------------------------------------------------- */
+
+/** Turn the watch off (both buttons held, or SHUTDOWN from the app).
+ *  Waits until the buttons are let go, then sleeps. Never returns. */
+void power_shutdown(void);
+
+/** Call FIRST in app_main. If the watch was switched off, check whether
+ *  both buttons are being held: if not, go straight back to sleep (never
+ *  returns). Returns true if the watch was just switched ON this way. */
+bool power_off_check(void);
+
 #ifdef __cplusplus
 }
 #endif

@@ -47,6 +47,8 @@ typedef enum {
     BLE_EVT_SETTINGS,            /* phone changed settings: apply   */
     BLE_EVT_GPS_DEMO,            /* GPS demo switched on/off        */
     BLE_EVT_CAL_RAISE,           /* open raise-to-wake calibration  */
+    BLE_EVT_REBOOT,              /* phone: "restart the watch" (1.4) */
+    BLE_EVT_SHUTDOWN,            /* phone: "turn the watch off" (1.4) */
 } ble_event_t;
 
 /** arg: text for NOTIFY/WEATHER, else NULL. Called from the BLE task. */

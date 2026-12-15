@@ -66,7 +66,8 @@ Ask for a 247-byte MTU after connecting (the STATUS JSON is ~220 bytes).
 | `CAL RAISE` | open the raise-to-wake calibration on the watch; progress comes as events (1.2+) |
 | `CAL CLEAR` | forget the calibration, back to the standard detector |
 | `SIM ON` / `SIM OFF` | GPS demo: the watch invents a ride (real receiver off) to try screens indoors; not kept after a restart |
-| `REBOOT` | restart the watch |
+| `REBOOT` | restart the watch. 1.4+: answers `REBOOTING` on EVENT, saves the step count, shows "Restarting", then restarts |
+| `SHUTDOWN` | (1.4+) turn the watch off; answers `SHUTTING DOWN` on EVENT. Only holding both buttons turns it on again ([06](06-POWER-AND-DEEP-SLEEP.md)) |
 
 ## CONFIG (JSON, 1.1+)
 
