@@ -58,6 +58,13 @@ When the screen is off, any press only wakes it.
 
 Ringing alarm: **BTN1 = snooze 5 min, BTN2 = stop.** Find-my-watch: any button stops it.
 
+## Standard or Turbo?
+
+This folder is the **Standard** edition. [`firmware_turbo`](../firmware_turbo/README.md)
+is the same watch with every speed setting turned up (both cores drawing,
+faster flash and PSRAM) for the highest frame rate. The app can switch
+between them (Tools -> Check GitHub).
+
 ## Quick start
 
 ```bash

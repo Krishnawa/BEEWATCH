@@ -1,0 +1,36 @@
+# Builds firmware_turbo (the high frame-rate edition) on every push that
+# changes it. Download: Actions -> "Firmware turbo" -> newest run -> Artifacts.
+#   beewatch_turbo.bin     the app image: send it from the phone app (OTA)
+#   merged-binary.bin      bootloader + partitions + app in one file: flash it
+#                          at 0x0 by cable to get the 4-line (QIO) flash mode
+name: Firmware turbo
+
+on:
+  push:
+    paths:
+      - "firmware_turbo/**"
+      - ".github/workflows/firmware-turbo.yml"
+  workflow_dispatch:
+  workflow_call:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: espressif/idf:v6.1.1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        shell: bash
+        run: |
+          . "$IDF_PATH/export.sh"
+          cd firmware_turbo
+          idf.py build
+          idf.py merge-bin || echo "merge-bin not available, skipping the merged image"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: beewatch-firmware-turbo
+          if-no-files-found: warn
+          path: |
+            firmware_turbo/build/beewatch_turbo.bin
+            firmware_turbo/build/merged-binary.bin
+            firmware_turbo/dependencies.lock

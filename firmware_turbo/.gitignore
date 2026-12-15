@@ -1,0 +1,5 @@
+# Files the build creates - never commit them, they are regenerated.
+build/
+managed_components/
+sdkconfig
+sdkconfig.old

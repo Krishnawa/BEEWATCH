@@ -1,22 +1,23 @@
-## BEEWATCH 1.3.0: watch firmware + Android app
+## BEEWATCH 1.3.1: watch firmware (Standard + Turbo) + Android app
 
 ### Files
 | File | What to do with it |
 |---|---|
-| `beewatch-app.apk` | Install on your Android phone, or in the app: Tools → Check GitHub → **Update app**. (If you have app 1.0.0, uninstall it once first: it was signed with a different key.) |
-| `beewatch_full.bin` | Watch firmware for an **update over Bluetooth**: app → Tools → Check GitHub → Update watch. Or flash at `0x20000` with esptool. |
-| `beewatch_full_merged_0x0.bin` | Complete image (bootloader + partitions + app) for a **blank or erased** watch: `esptool.py --chip esp32s3 write_flash 0x0 beewatch_full_merged_0x0.bin` |
+| `beewatch-app.apk` | Install on your Android phone, or in the app: Tools → Check GitHub → **Update app**. |
+| `beewatch_full.bin` | **Standard** watch firmware, for an update over Bluetooth (app → Tools → Check GitHub). Or flash at `0x20000`. |
+| `beewatch_turbo.bin` | **Turbo** watch firmware (highest frame rate), same way: app → Tools → Check GitHub → **Switch watch to Turbo**. |
+| `beewatch_full_merged_0x0.bin` / `beewatch_turbo_merged_0x0.bin` | Complete images for a cable flash at `0x0` (`esptool.py --chip esp32s3 write_flash 0x0 <file>`). Turbo needs one cable flash to get its 4-line (QIO) flash mode. |
 
-Plain-language explanation of everything in this and earlier versions: `firmware_full/docs/08-WHATS-NEW.md`.
+Plain-language explanation of every version: `firmware_full/docs/08-WHATS-NEW.md`. Turbo details: `firmware_turbo/README.md`.
 
-### New in 1.3.0
-- **Smooth screen, up to 60 fps**: 80 MHz screen link, bigger double buffers, full CPU speed while the screen is on (Smooth mode; Eco available), second hands and seconds ring redrawn every frame, eased page slides.
-- **FPS counter** on the watch (Settings → FPS counter, or from the app): redraws per second and time per redraw.
-- **Two premium faces**: **Chrono** (analog with steps / battery / satellite sub-dials, date window, temperature, altitude, coordinates) and **Info** (digital with a sweeping seconds ring, coordinates with fix age, altitude / temperature / satellites / steps tiles). The Adventure face was removed.
-- **Temperature is labelled honestly**: "air" = phone weather (under 3 h old), "watch" = the motion-sensor chip inside the watch (wrist-warmed, higher than the air).
-- **App**: live copy of the watch face (Watch tab and Settings), ticking previews of all five faces, Smooth / Eco, FPS counter and display speed controls.
-- **Screen noise at 80 MHz?** Settings → Display speed → 40 MHz, or hold the lower button while the watch starts.
+### New in 1.3.1
+- **Frame rate fix:** 1.3.0 topped out near 18 fps because the hands moved in whole pixels, so the second hand only changed about 10 times a second. Hands now rotate smoothly in 0.1° steps, which is up to 60 changes a second. The Info face's seconds ring has a smoothly rotating tip.
+- The graphics library is compiled for speed. The Chrono face's heavy background disc was removed.
+- **New Turbo edition** (`firmware_turbo`): both CPU cores draw, everything compiled for speed, 4-line flash, 80 MHz PSRAM, bigger caches and buffers. The app can switch between Standard and Turbo.
+
+### 1.3.0
+- Smooth screen up to 60 fps, FPS counter, premium Chrono and Info faces (Adventure removed), honest air/watch temperature, live face copy in the app.
 
 ### Earlier
-- 1.2.0: raise-to-wake calibration, Performance / Normal / Low power modes, battery and power charts, in-app update.
+- 1.2.0: raise-to-wake calibration, power modes, battery and power charts, in-app update.
 - 1.1.0: Bluetooth firmware update, volume, rotation, GPS demo, satellite globe, journeys, every setting from the app.

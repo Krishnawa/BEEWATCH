@@ -27,6 +27,7 @@ object Updater {
         val pageUrl: String,
         val firmwareUrl: String?,
         val apkUrl: String?,
+        val turboUrl: String? = null,   // 1.3.1: the TURBO watch edition (firmware_turbo)
     )
 
     suspend fun latest(): Release? = withContext(Dispatchers.IO) {
@@ -40,15 +41,17 @@ object Updater {
             val assets = j.getJSONArray("assets")
             var fw: String? = null
             var apk: String? = null
+            var turbo: String? = null
             for (i in 0 until assets.length()) {
                 val a = assets.getJSONObject(i)
                 val name = a.getString("name")
                 val url = a.getString("browser_download_url")
                 if (name == "beewatch_full.bin") fw = url
+                if (name == "beewatch_turbo.bin") turbo = url
                 if (name.endsWith(".apk")) apk = url
             }
             val tag = j.getString("tag_name")
-            Release(tag, tag.removePrefix("v"), j.optString("body"), j.getString("html_url"), fw, apk)
+            Release(tag, tag.removePrefix("v"), j.optString("body"), j.getString("html_url"), fw, apk, turbo)
         } catch (e: Exception) {
             null
         }

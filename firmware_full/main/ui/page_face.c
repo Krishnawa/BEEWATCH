@@ -57,12 +57,15 @@ static const char *DAYS[] = { "SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT" };
 static const char *MONTHS[] = { "JAN", "FEB", "MAR", "APR", "MAY", "JUN",
                                 "JUL", "AUG", "SEP", "OCT", "NOV", "DEC" };
 
-/* One analog hand: the line object, its two end points, and where they were
- * last drawn (so we skip redrawing a hand that has not moved a pixel). */
+/* One analog hand (1.3.1): a small rounded bar that LVGL ROTATES around the
+ * dial centre, instead of a line between two whole-pixel points. A rotated
+ * object is drawn with smooth (anti-aliased, sub-pixel) edges in steps of
+ * 0.1 degree, so the second hand really changes 60 times a second: its tip
+ * moves only ~10 pixels per second, which with whole-pixel lines gave just
+ * ~10 visible changes a second. */
 typedef struct {
-    lv_obj_t *line;
-    lv_point_precise_t pts[2];
-    int16_t last[4];
+    lv_obj_t *obj;
+    int16_t   last;            /* last rotation, 0.1 degree units */
 } hand_t;
 
 static lv_obj_t *s_scr;
@@ -78,6 +81,7 @@ static lv_obj_t *s_date_a, *s_info_l, *s_info_r, *s_info_b, *s_hybrid_time;
 static lv_obj_t *s_d_time, *s_d_sec, *s_d_ampm, *s_d_date, *s_d_steps, *s_d_bat, *s_d_wx;
 /* chrono */
 static hand_t    s_ch, s_cm, s_cs;
+static hand_t    s_i_tip;                        /* info: dot at the ring tip */
 static lv_obj_t *s_c_date, *s_c_env, *s_c_coord;
 static lv_obj_t *s_c_steps_arc, *s_c_steps, *s_c_bat_arc, *s_c_bat, *s_c_sat_arc, *s_c_sat, *s_c_sat_cap;
 /* info */
@@ -110,37 +114,34 @@ static lv_obj_t *make_layer(lv_obj_t *parent)
     return o;
 }
 
-static void make_hand(lv_obj_t *parent, hand_t *h, int width, uint32_t color)
+/* A hand of `len` px in front of the centre and `tail` px behind it. */
+static void make_hand(lv_obj_t *parent, hand_t *h, int width, int len, int tail, uint32_t color)
 {
-    h->line = lv_line_create(parent);
-    h->pts[0].x = h->pts[1].x = 120;
-    h->pts[0].y = h->pts[1].y = 120;
-    memset(h->last, 0, sizeof(h->last));
-    lv_line_set_points(h->line, h->pts, 2);
-    lv_obj_set_style_line_width(h->line, width, 0);
-    lv_obj_set_style_line_color(h->line, HEX(color), 0);
-    lv_obj_set_style_line_rounded(h->line, true, 0);
-    lv_obj_set_pos(h->line, 0, 0);
+    lv_obj_t *o = lv_obj_create(parent);
+    lv_obj_remove_style_all(o);
+    lv_obj_set_scrollable(o, false);
+    lv_obj_set_clickable(o, false);
+    lv_obj_set_size(o, width, len + tail);
+    lv_obj_set_pos(o, 120 - width / 2, 120 - len);       /* bar from 12 o'clock */
+    lv_obj_set_style_bg_color(o, HEX(color), 0);
+    lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(o, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_transform_pivot_x(o, width / 2, 0);  /* pivot = dial centre */
+    lv_obj_set_style_transform_pivot_y(o, len, 0);
+    h->obj = o;
+    h->last = -1;
 }
 
-/* angle in degrees, 0 = 12 o'clock, clockwise. tail = length behind centre.
- * Returns without touching LVGL when the ends land on the same pixels as
- * last time: no change, no redraw. */
-static void set_hand(hand_t *h, float deg, int len, int tail)
+/* angle in degrees, 0 = 12 o'clock, clockwise. Does nothing when the angle
+ * is the same 0.1 degree step as last time: no change, no redraw. */
+static void set_hand(hand_t *h, float deg)
 {
-    float r = deg * 3.14159265f / 180.0f;
-    float sx = sinf(r), cy = -cosf(r);
-    int16_t p[4] = {
-        (int16_t)lroundf(120 - sx * tail), (int16_t)lroundf(120 - cy * tail),
-        (int16_t)lroundf(120 + sx * len),  (int16_t)lroundf(120 + cy * len),
-    };
-    if (memcmp(p, h->last, sizeof(p)) == 0) {
+    int16_t r = (int16_t)(lroundf(deg * 10.0f) % 3600);
+    if (r == h->last) {
         return;
     }
-    memcpy(h->last, p, sizeof(p));
-    h->pts[0].x = p[0]; h->pts[0].y = p[1];
-    h->pts[1].x = p[2]; h->pts[1].y = p[3];
-    lv_line_set_points(h->line, h->pts, 2);
+    h->last = r;
+    lv_obj_set_style_transform_rotation(h->obj, r, 0);
 }
 
 static lv_obj_t *tick_scale(lv_obj_t *layer, int size, uint32_t minor, uint32_t major,
@@ -269,9 +270,9 @@ static void build_analog(lv_obj_t *layer)
     s_hybrid_time = ui_label(layer, F16, C_TEXT, 0, 46, "");
     lv_obj_set_hidden(s_hybrid_time, true);
 
-    make_hand(layer, &s_h, 7, C_TEXT);
-    make_hand(layer, &s_m, 5, 0xD1D5DB);
-    make_hand(layer, &s_s, 2, ui_accent());
+    make_hand(layer, &s_h, 7, 52, 10, C_TEXT);
+    make_hand(layer, &s_m, 5, 82, 12, 0xD1D5DB);
+    make_hand(layer, &s_s, 3, 92, 18, ui_accent());
     ui_dot(layer, 12, C_TEXT, 0, 0);
     ui_dot(layer, 6, ui_accent(), 0, 0);
 }
@@ -302,13 +303,11 @@ static void build_digital(lv_obj_t *layer)
  */
 static void build_chrono(lv_obj_t *layer)
 {
-    /* brushed-metal look: a soft vertical gradient disc + a thin bezel ring */
-    lv_obj_t *bg = ui_box(layer, 236, 236, 0x1B1E26, LV_RADIUS_CIRCLE);
-    lv_obj_center(bg);
-    lv_obj_set_style_bg_grad_color(bg, HEX(0x07080B), 0);
-    lv_obj_set_style_bg_grad_dir(bg, LV_GRAD_DIR_VER, 0);
-    lv_obj_set_style_border_width(bg, 2, 0);
-    lv_obj_set_style_border_color(bg, HEX(0x3A3F4B), 0);
+    /* bezel ring. (1.3.1: the full-screen gradient disc that used to sit here
+     * was removed: a 236 px circle has to be re-masked under every moving
+     * hand, every frame. The screen's own gradient gives the same look.) */
+    lv_obj_t *bezel = ui_ring(layer, 236, 2, 0x3A3F4B, 0x3A3F4B, 1);
+    lv_arc_set_value(bezel, 1);
 
     /* minute track: 60 fine ticks, 12 bold hour indexes */
     tick_scale(layer, 224, 0x4B5563, 0xE5E7EB, 5, 13, 4);
@@ -333,9 +332,9 @@ static void build_chrono(lv_obj_t *layer)
 
     s_c_coord = ui_label(layer, F12, C_MUTED, 0, 92, "");
 
-    make_hand(layer, &s_ch, 7, 0xF5F5F4);
-    make_hand(layer, &s_cm, 5, 0xD1D5DB);
-    make_hand(layer, &s_cs, 2, ui_accent());
+    make_hand(layer, &s_ch, 7, 56, 12, 0xF5F5F4);
+    make_hand(layer, &s_cm, 5, 88, 14, 0xD1D5DB);
+    make_hand(layer, &s_cs, 3, 100, 22, ui_accent());
     ui_dot(layer, 14, 0xE5E7EB, 0, 0);
     ui_dot(layer, 6, ui_accent(), 0, 0);
 }
@@ -364,6 +363,11 @@ static void build_info(lv_obj_t *layer)
     lv_obj_set_style_arc_width(s_i_ring, 4, LV_PART_INDICATOR);
     lv_obj_set_style_arc_color(s_i_ring, HEX(0x1C1F26), LV_PART_MAIN);
     lv_obj_set_style_arc_color(s_i_ring, HEX(ui_accent()), LV_PART_INDICATOR);
+    /* the tip: an 8 px dot on the ring that rotates smoothly round the centre */
+    make_hand(layer, &s_i_tip, 8, 120, -112, ui_accent());
+    lv_obj_set_size(s_i_tip.obj, 8, 8);
+    lv_obj_set_pos(s_i_tip.obj, 116, 0);
+    lv_obj_set_style_transform_pivot_y(s_i_tip.obj, 120, 0);
 
     s_i_date = ui_label(layer, F12, C_MUTED, 0, -82, "MON 1 JAN");
     s_i_time = ui_label(layer, F48, C_TEXT, -12, -44, "12:00");
@@ -441,8 +445,9 @@ static void apply_style(void)
     /* accent may have changed in Settings */
     uint32_t acc = ui_accent();
     lv_obj_set_style_arc_color(s_steps_ring, HEX(acc), LV_PART_INDICATOR);
-    lv_obj_set_style_line_color(s_s.line, HEX(acc), 0);
-    lv_obj_set_style_line_color(s_cs.line, HEX(acc), 0);
+    lv_obj_set_style_bg_color(s_s.obj, HEX(acc), 0);
+    lv_obj_set_style_bg_color(s_cs.obj, HEX(acc), 0);
+    lv_obj_set_style_bg_color(s_i_tip.obj, HEX(acc), 0);
     lv_obj_set_style_text_color(s_d_sec, HEX(acc), 0);
     lv_obj_set_style_text_color(s_date_a, HEX(acc), 0);
     lv_obj_set_style_arc_color(s_c_steps_arc, HEX(acc), LV_PART_INDICATOR);
@@ -463,18 +468,21 @@ static void frame(void)
     switch (settings_get()->face) {
     case FACE_ANALOG:
     case FACE_HYBRID:
-        set_hand(&s_h, hr * 30.0f, 52, 10);
-        set_hand(&s_m, min * 6.0f, 82, 12);
-        set_hand(&s_s, sec * 6.0f, 92, 18);
+        set_hand(&s_h, hr * 30.0f);
+        set_hand(&s_m, min * 6.0f);
+        set_hand(&s_s, sec * 6.0f);
         break;
     case FACE_CHRONO:
-        set_hand(&s_ch, hr * 30.0f, 56, 12);
-        set_hand(&s_cm, min * 6.0f, 88, 14);
-        set_hand(&s_cs, sec * 6.0f, 100, 22);
+        set_hand(&s_ch, hr * 30.0f);
+        set_hand(&s_cm, min * 6.0f);
+        set_hand(&s_cs, sec * 6.0f);
         break;
     case FACE_INFO: {
+        /* the ring itself moves in whole degrees (6 a second); the bright
+         * dot at its tip rotates in 0.1 degree steps, 60 times a second */
         int v = t.tm_sec * 10 + (int)(ms / 100);
         if (lv_arc_get_value(s_i_ring) != v) lv_arc_set_value(s_i_ring, v);
+        set_hand(&s_i_tip, sec * 6.0f);
         break;
     }
     default:

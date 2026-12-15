@@ -34,6 +34,41 @@ A few words used below:
 
 ---
 
+## Version 1.3.1: why the counter stopped at 18 fps, and the fix
+
+**What you saw:** the FPS counter never went above about 18.
+
+**The real reason:** the counter only counts frames in which something
+*changed*. In 1.3.0 the hands were drawn as straight lines between whole
+pixels. The tip of the second hand travels only about **10 pixels per
+second** (a 100 px hand going once round in 60 s), so the line changed to
+new pixels only ~10 times a second. All other frames were identical, so the
+watch did not redraw them. Add the numbers updating 5 times a second and you
+get the ~18 you saw. The watch was not too slow; it simply had nothing new to
+draw.
+
+**The fix (in this folder, firmware_full):**
+
+| Change | Effect | Where |
+|---|---|---|
+| Hands are now small rounded bars that the graphics library **rotates** in 0.1° steps, with smooth (sub-pixel, anti-aliased) edges | the second hand changes **60 times a second** instead of ~10, and looks smoother | `main/ui/page_face.c`, `make_hand()` / `set_hand()` |
+| Info face: a bright dot at the tip of the seconds ring rotates the same way | the ring sweeps at 60 fps too (the ring itself still grows in whole degrees) | `s_i_tip` |
+| The graphics library (LVGL) is compiled for **speed** (-O2) while the rest stays compiled for size | each frame is drawn faster, the app still fits the Bluetooth-update slot with 15 % to spare | `firmware_full/CMakeLists.txt` |
+| Chrono face: the full-screen gradient disc behind the dial was removed (the screen's own gradient gives the same look) | a big circle no longer has to be redrawn under the moving hand every frame | `build_chrono()` |
+
+### The new TURBO edition (separate folder `firmware_turbo`)
+
+You asked for the major changes in a different folder, so the aggressive
+speed settings live in [`firmware_turbo`](../../firmware_turbo/README.md): both
+processor cores draw at the same time, the whole program is compiled for
+speed, flash is read over 4 lines instead of 2, PSRAM runs at 80 MHz, the CPU
+caches are doubled and the drawing buffers are bigger. Same features, same
+app. The app's Tools page can switch the watch between **Standard** and
+**Turbo** over Bluetooth. A cable flash is needed once for the 4-line flash
+mode. If Turbo misbehaves, switch back to Standard.
+
+---
+
 ## Version 1.3.0: butter-smooth screen, premium faces, FPS counter
 
 ### 1. Smooth, high frame-rate screen

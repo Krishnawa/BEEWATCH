@@ -131,20 +131,40 @@ fun ToolsScreen() {
                     val fwNew = st?.firmware?.let { Updater.newer(r.version, it) } ?: false
                     val appNew = Updater.newer(r.version, appVersion)
                     Text("Latest release: ${r.tag}", fontWeight = FontWeight.SemiBold)
-                    if (r.firmwareUrl != null) {
-                        Button(
-                            enabled = connected,
-                            colors = ButtonDefaults.buttonColors(containerColor = if (fwNew) Good else CardBg),
-                            onClick = {
-                                WatchLink.launch {
-                                    dlWhat = "firmware"
-                                    dl = 0
-                                    val bin = Updater.download(r.firmwareUrl) { dl = it }
-                                    dl = -1
-                                    if (bin == null) WatchLink.say("Download failed") else WatchLink.updateFirmware(bin)
-                                }
-                            },
-                        ) { Text(if (fwNew) "Update watch to ${r.version}" else "Re-install ${r.version} on the watch") }
+                    // Two watch editions: Standard (firmware_full) and Turbo (firmware_turbo).
+                    // The highlighted button keeps the edition the watch has now.
+                    val isTurbo = st?.firmware?.contains("turbo") == true
+                    listOf(
+                        Triple("Standard", r.firmwareUrl, !isTurbo),
+                        Triple("Turbo", r.turboUrl, isTurbo),
+                    ).forEach { (edition, url, current) ->
+                        if (url != null) {
+                            val highlight = fwNew && current
+                            Button(
+                                enabled = connected,
+                                colors = ButtonDefaults.buttonColors(containerColor = if (highlight) Good else CardBg),
+                                onClick = {
+                                    WatchLink.launch {
+                                        dlWhat = "firmware"
+                                        dl = 0
+                                        val bin = Updater.download(url) { dl = it }
+                                        dl = -1
+                                        if (bin == null) WatchLink.say("Download failed") else WatchLink.updateFirmware(bin)
+                                    }
+                                },
+                            ) {
+                                Text(when {
+                                    current && fwNew -> "Update watch to ${r.version} ($edition)"
+                                    current -> "Re-install ${r.version} ($edition)"
+                                    else -> "Switch watch to $edition ${r.version}"
+                                })
+                            }
+                        }
+                    }
+                    if (r.turboUrl != null) {
+                        Text("Turbo draws with both processor cores and faster memory for a higher frame rate. " +
+                            "Standard is the tested, smaller edition. You can switch back any time.",
+                            color = Muted, fontSize = 12.sp)
                     }
                     if (r.apkUrl != null) {
                         Button(

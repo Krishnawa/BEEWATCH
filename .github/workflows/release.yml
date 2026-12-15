@@ -19,11 +19,14 @@ jobs:
   firmware:
     uses: ./.github/workflows/firmware.yml
 
+  firmware-turbo:
+    uses: ./.github/workflows/firmware-turbo.yml
+
   app:
     uses: ./.github/workflows/android-app.yml
 
   publish:
-    needs: [firmware, app]
+    needs: [firmware, firmware-turbo, app]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -35,6 +38,8 @@ jobs:
           mkdir -p dist
           cp out/beewatch-firmware/build/beewatch_full.bin dist/ 2>/dev/null || cp out/beewatch-firmware/beewatch_full.bin dist/
           find out/beewatch-firmware -name merged-binary.bin -exec cp {} dist/beewatch_full_merged_0x0.bin \;
+          cp out/beewatch-firmware-turbo/build/beewatch_turbo.bin dist/ 2>/dev/null || cp out/beewatch-firmware-turbo/beewatch_turbo.bin dist/
+          find out/beewatch-firmware-turbo -name merged-binary.bin -exec cp {} dist/beewatch_turbo_merged_0x0.bin \;
           cp out/beewatch-app/*.apk dist/beewatch-app.apk
           ls -l dist
       - uses: softprops/action-gh-release@v2
