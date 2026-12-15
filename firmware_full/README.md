@@ -15,7 +15,7 @@ The phone side is the Android app in [`../android_app/`](../android_app/).
 
 | Area | Features |
 |---|---|
-| **Watch faces** | Analog (sweeping second hand), Digital (big 1.4x digits), Hybrid. Step-goal ring around the edge, battery arc, Bluetooth / GPS / alarm / charging icons, date, weather from the phone. Flashlight. |
+| **Watch faces** | Analog (sweeping second hand), Digital (big 1.4x digits), Hybrid, and **Adventure**: a rally-dash with a 0–160 km/h speed gauge, compass tape, altitude, satellites, lean bar and coordinates (turns green with a fix, keeps the GPS on while showing). Step-goal ring around the edge, battery arc, Bluetooth / GPS / alarm / charging icons, date, weather from the phone. Flashlight. |
 | **GPS (RYS8830)** | Position page with coordinates, altitude, speed, satellites used / in view, HDOP, time to first fix. **Turns green when there is a fix**, amber while searching. Sky view (where each satellite is, colour per system), signal-strength bars. |
 | **Time** | Clock set from GPS (aligned to the PPS pulse, < 1 ms) or from the phone. Daily automatic GPS clock sync. Time zones. 12 / 24 h. Keeps time in deep sleep with the 32.768 kHz crystal. |
 | **Alarms** | 4 alarms, days of the week, snooze. Wake the watch from deep sleep exactly on time. |
@@ -23,11 +23,13 @@ The phone side is the Android app in [`../android_app/`](../android_app/).
 | **Activity (MPU-6050)** | Step counter, distance, calories, active minutes, 7-day chart, daily goal with a tune, "time to move" nudge. Raise-to-wake, wrist flick, spirit level. |
 | **Battery** | Voltage, %, charging state, hours-left estimate, **24-hour graph** (percent or voltage). |
 | **Location tracking** | Saves your position every 1 / 5 / 15 / 30 / 60 min to flash (~48 000 points) even while the watch deep-sleeps between points. |
-| **Bluetooth (NimBLE)** | Android app: live position + battery + steps, **find my watch (beeps)**, find my phone, download the location log for the map, set the clock and time zone, change the tracking interval, send messages and weather, **firmware update over Bluetooth**. |
+| **Bluetooth (NimBLE)** | Android app: **every setting from the phone**, live satellites, journeys, live position + battery + steps, **find my watch (beeps)**, find my phone, download the location log for the map, set the clock and time zone, change the tracking interval, send messages and weather, **firmware update over Bluetooth**. |
 | **Sun & moon** | Sunrise, sunset, daylight length, sun position arc, moon phase. |
 | **Mini games** | Bee Dash (one-button flyer), Pollen Tilt (tilt to steer), Reflex (reaction time). Best scores saved. |
 | **Power** | Screen off after a few seconds, CPU naps (light sleep), **deep sleep** after a minute with wake-up by button, by raising your wrist, or by timer (alarm, timer, next location point, battery sample). |
-| **Sound** | First-power-on melody, alarm / timer / find-me tunes, game sounds, mute. |
+| **Sound** | First-power-on melody, alarm / timer / find-me tunes, game sounds, mute, **volume** 10–100 %. |
+| **Display** | Brightness, **rotation 0/90/180/270°** (180° = other wrist; the level and tilt game turn with it), 6 theme colours. |
+| **GPS demo** | Settings → GPS demo (or the app) makes the watch invent a ride and a sky full of satellites, to try the GPS page, the Adventure face and the app's map indoors. Points logged in demo mode are marked. |
 
 ## Button controls
 
@@ -41,7 +43,7 @@ When the screen is off, any press only wakes it.
 
 | Page | BTN2 short | BTN2 long |
 |---|---|---|
-| Watch face | Next face style | Flashlight on/off |
+| Watch face | Next face style (analog → digital → hybrid → adventure) | Flashlight on/off |
 | GPS | Position → Sky → Signals | Save this position to the log now |
 | Activity | Today ↔ 7-day chart | |
 | Stopwatch | Start / stop | Lap (running) / reset (stopped) |

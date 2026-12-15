@@ -4,7 +4,8 @@ This follows the milestones of the firmware plan ("BEEWATCH MK-2 firmware
 plan (ESP-IDF + LVGL)"). ✅ = in this firmware, 🔜 = not yet, with the reason.
 
 ## M1 – Watch basics
-- ✅ Watch faces: analog, digital, hybrid; accent colours
+- ✅ Watch faces: analog, digital, hybrid, **adventure** (rally-dash style: speed gauge, compass tape, altitude, satellites, lean); 6 theme colours
+- ✅ Screen rotation 0 / 90 / 180 / 270° (wear it on the other wrist); buzzer volume
 - ✅ Two-button UI with page navigation, toasts, page dots
 - ✅ Deep sleep with button / motion / timer wake-up; light sleep while dark
 - ✅ Backlight levels, screen timeout, flashlight
@@ -12,7 +13,7 @@ plan (ESP-IDF + LVGL)"). ✅ = in this firmware, 🔜 = not yet, with the reason
 - ✅ Time zones, 12/24 h
 
 ## M2 – Motion
-- ✅ Raise-to-wake (awake and from deep sleep)
+- ✅ Raise-to-wake (awake and from deep sleep) with Low / Normal / High sensitivity
 - ✅ Step counter, distance, calories, active minutes, 7-day history, goal
 - ✅ Inactivity nudge ("time to move", 9:00–21:00)
 - ✅ Wrist flick gesture (closes a phone message)
@@ -30,11 +31,14 @@ plan (ESP-IDF + LVGL)"). ✅ = in this firmware, 🔜 = not yet, with the reason
 - ✅ Sky view and signal bars per constellation
 - ✅ Location log every N minutes (works across deep sleep)
 - ✅ Assisted start: time + last position sent to the module (@GTIM, @GPOS), @BUP before power-off
+- ✅ GPS demo mode: a simulated ride and sky for testing every GPS screen and the app indoors
 - 🔜 Workout recording with live distance/pace and GPX export: the log format is ready; needs a "workout" page
 
 ## M5 – Phone
 - ✅ Own Android app (Kotlin) over BLE: status, find watch, find phone, map of the log, time + zone sync, tracking interval, messages, weather (Open-Meteo, no key)
-- ✅ Firmware update over Bluetooth with automatic rollback
+- ✅ Firmware update over Bluetooth with automatic rollback; the app fetches new firmware from GitHub releases
+- ✅ Every watch setting (face, theme, rotation, volume, raise sensitivity, sleep ...) controlled from the app
+- ✅ App: journeys (split after a 30-min pause), a page per journey with charts, CSV / GPX export; live satellite globe
 - 🔜 Android notification mirroring: the app can forward notifications with Android's NotificationListenerService; needs a permission screen in the app
 - 🔜 Gadgetbridge compatibility: our own protocol is simpler for now
 

@@ -10,8 +10,10 @@ watch over Bluetooth Low Energy. It talks to the firmware in
 | Tab | |
 |---|---|
 | **Watch** | Connection state, battery and steps gauges, a GPS card that **turns green when the watch has a fix** (coordinates, altitude, speed, satellites, HDOP), **Find watch** (the watch rings), Sync track, Live GPS, Send weather, send a message to the watch |
-| **Map** | The downloaded location log on an OpenStreetMap map: glowing track line, a dot per point (tap for time, altitude, satellites), start (blue) and latest (green) points, the watch's live position. Filters Today / 24 h / 7 days / All, total distance, **export GPX** |
-| **Tools** | Logging interval (Off, 1, 5, 15, 30, 60 min), save position now, set the clock, **firmware update over Bluetooth**, raw GNSS commands, clear logs, forget the watch |
+| **Journeys** | Your location log cut into **journeys**: a new one starts after a pause of more than 30 minutes (no points, or standing in one place). Grouped by day with full date and year, a route thumbnail, distance, time, average speed and climb. **Tap a journey for its own page**: map, start and end time, max speed, altitude range, elevation and speed charts, every point with date, time, coordinates and altitude, and **export as GPX or CSV (Excel)**. Today's journeys and the watch's live position on a map at the top. |
+| **Sky** | **Live satellites around an animated, spinning Earth**: you are a pulsing beacon, each satellite sits where the watch sees it (azimuth / elevation), coloured by system, with animated signal lines to the ones used for the fix. Speed, altitude, compass heading, satellites, accuracy, coordinates and per-satellite signal bars. Turns the watch's GPS on while open. Shows a preview when no watch is connected. |
+| **Settings** | **Every watch setting**: watch face (with previews, including Adventure), theme colour, brightness, screen rotation, timeout, 24 h, raise to wake and its sensitivity, mute, volume, hourly chime, deep sleep, Bluetooth mode, logging interval, daily GPS clock sync, GPS demo, step goal, height, weight |
+| **Tools** | Save position now, download, set the clock, **firmware update: "Check GitHub" downloads the newest release and sends it to the watch over Bluetooth** (or pick a .bin), app update link, raw GNSS commands, clear logs, forget the watch |
 
 In the background a small service keeps the connection, downloads new points
 and refreshes the weather every 15 minutes, and rings the phone when you
@@ -19,16 +21,26 @@ press "find my phone" on the watch (Phone page, hold BTN2).
 
 The watch logs positions **by itself** every interval, even in deep sleep, so
 the phone does not have to be nearby: the next sync brings all new points.
+Points are kept on the phone (app storage, `track.bin`) with their full UTC
+time stamp, so date, time and year are always known.
 
 ## Get the app on your phone
 
-**Without installing anything:** every push builds an APK on GitHub.
-Repository → **Actions** → **Android app** → newest green run → **Artifacts**
-→ `beewatch-app-debug` → unzip → copy `app-debug.apk` to the phone → open it
-(Android asks once to allow installs from your file manager / browser).
+**From the Releases page (easiest):** github.com/Krishnawa/BEEWATCH →
+**Releases** → newest → download `beewatch-app.apk` on the phone → open it
+(Android asks once to allow installs from your browser).
+
+**From any build:** Repository → **Actions** → **Android app** → newest green
+run → **Artifacts** → `beewatch-app` → unzip → install `app-release.apk`.
 
 **With Android Studio:** File → Open → this `android_app` folder → wait for
 Gradle → connect the phone (USB debugging on) → ▶ Run.
+
+All builds are signed with the same key (`app/beewatch-sideload.keystore`), so
+a new version installs **over** the old one and your journeys stay. That key is
+in the public repo: fine for your own phone, but make a private key before
+ever publishing on Google Play. (Version 1.0.0 was signed with a random key:
+uninstall it once before installing 1.1.0.)
 
 ## First connection
 
@@ -45,13 +57,15 @@ the screen is on and 2 minutes after; "Always on": all the time, more battery).
 
 | File | What it is |
 |---|---|
-| `Protocol.kt` | UUIDs, the STATUS JSON, the 16-byte log record |
+| `Protocol.kt` | UUIDs, the STATUS and CONFIG JSON, the 16-byte log record, the SKY satellite list |
+| `Journeys.kt` | cuts the log into journeys (30-min pause rule), distance, speeds, climb |
+| `Updater.kt` | newest GitHub release: firmware .bin for the watch, APK link |
 | `WatchLink.kt` | scanning, connecting, one-at-a-time GATT operations, log download, OTA |
-| `TrackRepository.kt` | the phone's copy of the track (`track.bin`), GPX export |
+| `TrackRepository.kt` | the phone's copy of the track (`track.bin`), GPX and CSV export |
 | `WatchService.kt` | foreground service: stays connected, syncs every 15 min |
 | `Ringer.kt` | "find my phone" alarm sound + notification |
 | `Weather.kt` | current weather from Open-Meteo (no API key) |
-| `ui/` | the three screens and the theme |
+| `ui/` | the five tabs (`WatchScreen`, `JourneysScreen`, `SkyScreen`, `SettingsScreen`, `ToolsScreen`), the map (`MapScreen.kt` = `TrackMap`) and the theme |
 
 Versions: Kotlin 2.0.21, Android Gradle Plugin 8.7.3, Gradle 8.11.1,
 Compose BOM 2024.12.01, osmdroid 6.1.20, min Android 8.0, target Android 15.
