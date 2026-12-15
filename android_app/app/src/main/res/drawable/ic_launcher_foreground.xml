@@ -1,0 +1,11 @@
+<!-- A simple bee-yellow watch ring with a hexagon (honeycomb) inside. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:strokeColor="#FFB300" android:strokeWidth="5"
+        android:pathData="M54,26 A28,28 0 1,1 53.99,26 Z" />
+    <path android:fillColor="#FFB300"
+        android:pathData="M54,38 L67.9,46 L67.9,62 L54,70 L40.1,62 L40.1,46 Z" />
+    <path android:fillColor="#0B0B0F"
+        android:pathData="M51,44 L57,44 L57,64 L51,64 Z" />
+</vector>
