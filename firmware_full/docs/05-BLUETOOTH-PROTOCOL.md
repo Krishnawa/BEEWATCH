@@ -42,6 +42,7 @@ Ask for a 247-byte MTU after connecting (the STATUS JSON is ~220 bytes).
 | `log`, `trk` | points in the location log, logging interval (s, 0 = off) |
 | `fw`, `ota` | firmware version, update progress % (-1 = none) |
 | `crs`, `sim` | course over ground (°, 0 = north), 1 = data comes from the GPS demo |
+| `tmp` | (1.3+) temperature of the motion-sensor chip inside the watch, °C, -99 = unknown. **Not the air**: it is warmed by the wrist and the electronics |
 
 ## COMMANDS (text)
 
@@ -69,12 +70,12 @@ Ask for a 247-byte MTU after connecting (the STATUS JSON is ~220 bytes).
 
 ## CONFIG (JSON, 1.1+)
 
-`{"bri":60,"face":0,"acc":0,"tmo":8,"dslp":60,"tz":330,"ble":1,"raise":1,"rsens":1,"chime":0,"mute":0,"h24":1,"gsync":1,"goal":8000,"trk":0,"hgt":170,"wgt":65,"vol":80,"rot":0,"sim":0,"pwr":0}`
+`{"bri":60,"face":0,"acc":0,"tmo":8,"dslp":60,"tz":330,"ble":1,"raise":1,"rsens":1,"chime":0,"mute":0,"h24":1,"gsync":1,"goal":8000,"trk":0,"hgt":170,"wgt":65,"vol":80,"rot":0,"sim":0,"pwr":0,"fps":0,"eco":0,"spi":0}`
 
 | Key | Meaning | Range |
 |---|---|---|
 | `bri` | brightness % | 5–100 |
-| `face` | 0 analog, 1 digital, 2 hybrid, 3 adventure | 0–3 |
+| `face` | 0 analog, 1 digital, 2 hybrid, 3 chrono, 4 info (3 was "adventure" before 1.3) | 0–4 |
 | `acc` | theme colour: 0 honey, 1 sky, 2 mint, 3 pink, 4 violet, 5 teal | 0–5 |
 | `tmo` | screen timeout, s | 3–120 |
 | `dslp` | deep sleep after screen-off, s (0 = never) | 0–3600 |
@@ -88,6 +89,9 @@ Ask for a 247-byte MTU after connecting (the STATUS JSON is ~220 bytes).
 | `rot` | screen rotation in quarter turns (2 = 180°, for the other wrist) | 0–3 |
 | `sim` | GPS demo running (read-only here; use `SIM ON/OFF`) | |
 | `pwr` | power mode: 0 normal, 1 performance, 2 low power | 0–2 |
+| `fps` | (1.3+) FPS counter on the watch screen, 0/1 | |
+| `eco` | (1.3+) animation: 0 smooth (CPU at full speed while the screen is on), 1 eco. Low power mode always behaves as eco | |
+| `spi` | (1.3+) screen link: 0 = 80 MHz (fast), 1 = 40 MHz (safe). **The watch restarts** after this one changes (answers `RESTARTING` on EVENT first) | |
 
 ## SKY (binary, 1.1+)
 

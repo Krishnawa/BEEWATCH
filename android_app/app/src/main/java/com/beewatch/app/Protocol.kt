@@ -107,6 +107,7 @@ data class WatchStatus(
     val otaPct: Int = -1,
     val courseDeg: Int = 0,
     val simulated: Boolean = false,
+    val chipTempC: Int = -99,  // 1.3.0: motion-sensor chip inside the watch (wrist-warmed, not air); -99 = unknown
     val receivedAt: Long = 0,
 ) {
     val hasFix get() = gps >= 3
@@ -143,6 +144,7 @@ data class WatchStatus(
                 otaPct = j.optInt("ota", -1),
                 courseDeg = j.optInt("crs"),
                 simulated = j.optInt("sim") != 0,
+                chipTempC = j.optInt("tmp", -99),
                 receivedAt = System.currentTimeMillis(),
             )
         } catch (e: Exception) {
@@ -196,6 +198,7 @@ data class WatchConfig(val values: Map<String, Int> = emptyMap()) {
             "ble" to 1, "raise" to 1, "rsens" to 1, "chime" to 0, "mute" to 0, "h24" to 1,
             "gsync" to 1, "goal" to 8000, "trk" to 0, "hgt" to 170, "wgt" to 65, "vol" to 80,
             "rot" to 0, "sim" to 0, "pwr" to 0,
+            "fps" to 0, "eco" to 0, "spi" to 0,   // 1.3.0
         )
 
         fun parse(text: String): WatchConfig? = try {

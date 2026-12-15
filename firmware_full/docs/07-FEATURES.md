@@ -4,7 +4,8 @@ This follows the milestones of the firmware plan ("BEEWATCH MK-2 firmware
 plan (ESP-IDF + LVGL)"). ✅ = in this firmware, 🔜 = not yet, with the reason.
 
 ## M1 – Watch basics
-- ✅ Watch faces: analog, digital, hybrid, **adventure** (rally-dash style: speed gauge, compass tape, altitude, satellites, lean); 6 theme colours
+- ✅ Watch faces: analog, digital, hybrid, and (1.3) the premium **Chrono** (analog with sub-dials for steps, battery and satellites, date window, temperature, altitude, coordinates) and **Info** (digital with a sweeping seconds ring, coordinates and fix age, tiles for altitude / temperature / satellites / steps); 6 theme colours. The 1.1 Adventure face was removed in 1.3
+- ✅ Smooth display (1.3): 80 MHz screen link, bigger DMA buffers, 60 fps target, hands and seconds ring redrawn every frame, eased page slides; FPS counter (Settings or app)
 - ✅ Screen rotation 0 / 90 / 180 / 270° (wear it on the other wrist); buzzer volume
 - ✅ Two-button UI with page navigation, toasts, page dots
 - ✅ Deep sleep with button / motion / timer wake-up; light sleep while dark

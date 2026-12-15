@@ -54,7 +54,6 @@ val ACCENTS = listOf(
     "Honey" to Color(0xFFFFB300), "Sky" to Color(0xFF38BDF8), "Mint" to Color(0xFF22C55E),
     "Pink" to Color(0xFFF472B6), "Violet" to Color(0xFFA78BFA), "Teal" to Color(0xFF2DD4BF),
 )
-private val FACES = listOf("Analog", "Digital", "Hybrid", "Adventure")
 
 /** Full control of the watch's settings. Every change is sent at once ("SET key value"). */
 @OptIn(ExperimentalLayoutApi::class)
@@ -76,21 +75,29 @@ fun SettingsScreen() {
             color = if (on) Muted else Bad, fontSize = 13.sp,
         )
 
-        Section("Watch face", null) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                FACES.forEachIndexed { i, name ->
-                    val sel = cfg["face"] == i
-                    Column(
-                        Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).clickable(enabled = on) { set("face", i) },
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        FacePreview(i, accent, Modifier.fillMaxWidth().aspectRatio(1f)
-                            .border(BorderStroke(if (sel) 3.dp else 1.dp, if (sel) accent else Color(0xFF2A2E37)), CircleShape))
-                        Text(name, fontSize = 12.sp, color = if (sel) accent else Muted, modifier = Modifier.padding(top = 4.dp))
+        Section("Watch face", "Tap a face to put it on the watch. The big one is a live copy of your wrist.") {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                LiveWatchMirror(Modifier.fillMaxWidth(0.72f).aspectRatio(1f))
+            }
+            Text(FACE_INFO.getOrElse(cfg["face"]) { "" }, color = Muted, fontSize = 12.sp)
+            FACE_NAMES.indices.chunked(3).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    row.forEach { i ->
+                        val sel = cfg["face"] == i
+                        Column(
+                            Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).clickable(enabled = on) { set("face", i) },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            FacePreview(i, accent, Modifier.fillMaxWidth().aspectRatio(1f)
+                                .border(BorderStroke(if (sel) 3.dp else 1.dp, if (sel) accent else Color(0xFF2A2E37)), CircleShape))
+                            Text(FACE_NAMES[i], fontSize = 12.sp, color = if (sel) accent else Muted, modifier = Modifier.padding(top = 4.dp))
+                        }
                     }
+                    repeat(3 - row.size) { Box(Modifier.weight(1f)) }
                 }
             }
-            Text("Adventure is a dashboard with speed, compass, altitude and satellites. It keeps the GPS on while you look at it.",
+            Text("Temperature: \"air\" is the outdoor weather your phone sent (Watch tab > Send weather). " +
+                "Without it the watch shows its own sensor chip, marked \"watch\": warmed by your wrist, so higher than the air.",
                 color = Muted, fontSize = 12.sp)
         }
 
@@ -115,6 +122,18 @@ fun SettingsScreen() {
             Label("Screen turns off after")
             Chips(listOf("5 s" to 5, "8 s" to 8, "15 s" to 15, "30 s" to 30, "60 s" to 60), cfg["tmo"], on) { set("tmo", it) }
             SwitchRow("24-hour clock", cfg["h24"] == 1, on) { set("h24", if (it) 1 else 0) }
+        }
+
+        Section("Smoothness", "Smooth keeps the processor at full speed while the screen is on, for 60 fps hands and slides. " +
+            "Eco lets it slow down between frames: a little less battery, a little less fluid. Low power mode always uses Eco.") {
+            Chips(listOf("Smooth" to 0, "Eco" to 1), cfg["eco"], on && cfg["pwr"] != 2) { set("eco", it) }
+            SwitchRow("FPS counter on the watch", cfg["fps"] == 1, on) { set("fps", if (it) 1 else 0) }
+            Text("The counter shows how many times per second the screen was redrawn, and how long one redraw took. " +
+                "A still screen shows a low number because nothing needed redrawing.", color = Muted, fontSize = 12.sp)
+            Label("Display link speed (the watch restarts)")
+            Chips(listOf("80 MHz (fast)" to 0, "40 MHz (safe)" to 1), cfg["spi"], on) { set("spi", it) }
+            Text("Use 40 MHz only if the screen shows noise or wrong colours. Holding the lower button while the watch " +
+                "starts also uses 40 MHz for that start.", color = Muted, fontSize = 12.sp)
         }
 
         Section("Raise to wake", "Lift your wrist to light the screen, also from deep sleep.") {
@@ -210,58 +229,10 @@ private fun SliderRow(
     }
 }
 
-/** Little drawings of the four watch faces. */
+/** Little ticking pictures of the watch faces (sample numbers). */
 @Composable
 private fun FacePreview(face: Int, accent: Color, modifier: Modifier) {
-    Canvas(modifier.clip(CircleShape).background(Color(0xFF0B0B0F))) {
-        val r = size.minDimension / 2
-        val c = center
-        fun hand(deg: Float, len: Float, w: Float, col: Color) {
-            val a = Math.toRadians(deg.toDouble())
-            drawLine(col, c, Offset(c.x + len * sin(a).toFloat(), c.y - len * cos(a).toFloat()), w, cap = StrokeCap.Round)
-        }
-        when (face) {
-            0, 2 -> {
-                drawArc(accent, -90f, 250f, false, style = Stroke(r * 0.06f, cap = StrokeCap.Round))
-                for (i in 0 until 12) {
-                    val a = Math.toRadians(i * 30.0)
-                    val o = Offset(c.x + r * 0.82f * sin(a).toFloat(), c.y - r * 0.82f * cos(a).toFloat())
-                    drawCircle(Color(0xFF9CA3AF), if (i % 3 == 0) r * 0.05f else r * 0.025f, o)
-                }
-                hand(300f, r * 0.45f, r * 0.08f, Color.White)
-                hand(60f, r * 0.65f, r * 0.05f, Color(0xFFD1D5DB))
-                hand(160f, r * 0.72f, r * 0.025f, accent)
-                drawCircle(accent, r * 0.06f, c)
-                if (face == 2) drawRoundRect(Color(0xFF1F2937), Offset(c.x - r * 0.3f, c.y + r * 0.3f),
-                    androidx.compose.ui.geometry.Size(r * 0.6f, r * 0.2f), androidx.compose.ui.geometry.CornerRadius(6f))
-            }
-            1 -> {
-                drawArc(accent, -90f, 250f, false, style = Stroke(r * 0.06f, cap = StrokeCap.Round))
-                val p = android.graphics.Paint().apply {
-                    color = android.graphics.Color.WHITE; textSize = r * 0.55f; isFakeBoldText = true
-                    textAlign = android.graphics.Paint.Align.CENTER; isAntiAlias = true
-                }
-                drawContext.canvas.nativeCanvas.drawText("10:08", c.x, c.y + r * 0.18f, p)
-            }
-            else -> {
-                drawArc(Color(0xFF1E293B), 135f, 270f, false, style = Stroke(r * 0.08f))
-                drawArc(Color(0xFF22D3EE), 135f, 160f, false, style = Stroke(r * 0.08f))
-                for (i in 0..16) {
-                    val a = Math.toRadians(225.0 + i * 270.0 / 16)
-                    val o = Offset(c.x + r * 0.78f * sin(a).toFloat(), c.y - r * 0.78f * cos(a).toFloat())
-                    drawCircle(if (i > 13) Bad else Color(0xFF64748B), r * 0.025f, o)
-                }
-                val p = android.graphics.Paint().apply {
-                    color = android.graphics.Color.WHITE; textSize = r * 0.5f; isFakeBoldText = true
-                    textAlign = android.graphics.Paint.Align.CENTER; isAntiAlias = true
-                }
-                drawContext.canvas.nativeCanvas.drawText("87", c.x, c.y + r * 0.15f, p)
-                drawRoundRect(Color(0xFF052E16), Offset(c.x - r * 0.3f, c.y + r * 0.5f),
-                    androidx.compose.ui.geometry.Size(r * 0.6f, r * 0.18f), androidx.compose.ui.geometry.CornerRadius(8f))
-                drawCircle(Good, r * 0.04f, Offset(c.x, c.y + r * 0.59f))
-            }
-        }
-    }
+    AnimatedFace(face, accent, FaceData(), java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60000, modifier)
 }
 
 /** Guided raise-to-wake calibration: the steps happen on the watch, this explains them. */

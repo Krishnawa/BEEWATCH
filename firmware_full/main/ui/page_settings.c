@@ -26,14 +26,15 @@
 #include "esp_timer.h"
 
 typedef enum {
-    S_POWER, S_BRIGHT, S_FACE, S_THEME, S_ROTATE, S_TIMEOUT, S_SLEEP, S_RAISE, S_RAISE_CAL, S_SOUND, S_VOLUME,
+    S_POWER, S_BRIGHT, S_FACE, S_THEME, S_SMOOTH, S_FPS, S_SPI, S_ROTATE, S_TIMEOUT, S_SLEEP, S_RAISE, S_RAISE_CAL, S_SOUND, S_VOLUME,
     S_CHIME, S_24H, S_TZ, S_BLE, S_GOAL, S_GPSSYNC, S_SYNC_NOW, S_GPS_DEMO, S_RESET_STEPS,
     S_CLEAR_LOG, S_ABOUT, S_RESTART,
     S_COUNT
 } item_t;
 
 static const char *NAMES[S_COUNT] = {
-    "Power mode", "Brightness", "Watch face", "Theme colour", "Rotate screen", "Screen timeout",
+    "Power mode", "Brightness", "Watch face", "Theme colour", "Animation", "FPS counter",
+    "Display speed", "Rotate screen", "Screen timeout",
     "Deep sleep after", "Raise to wake", "Calibrate raise", "Sound", "Volume", "Hourly chime", "24-hour clock",
     "Time zone", "Bluetooth", "Step goal", "GPS clock sync", "Sync clock now", "GPS demo",
     "Reset steps", "Clear location log", "About", "Restart",
@@ -71,7 +72,7 @@ static int find8(const uint8_t *arr, int n, uint8_t v)
 static void value_text(item_t i, char *out, size_t len)
 {
     settings_t *s = settings_get();
-    static const char *FACES[] = { "Analog", "Digital", "Hybrid", "Adventure" };
+    static const char *FACES[] = { "Analog", "Digital", "Hybrid", "Chrono", "Info" };
     static const char *ROT[] = { "Normal", "90\xC2\xB0", "180\xC2\xB0", "270\xC2\xB0" };
     static const char *SENS[] = { "Low", "Normal", "High" };
     static const char *THEMES[] = { "Honey", "Sky", "Mint", "Pink", "Violet", "Teal" };
@@ -92,6 +93,12 @@ static void value_text(item_t i, char *out, size_t len)
         break;
     }
     case S_VOLUME:   snprintf(out, len, "%u %%", s->volume); break;
+    case S_SMOOTH:
+        if (s->power_mode == POWER_LOW) snprintf(out, len, "Eco (Low power)");
+        else snprintf(out, len, "%s", s->display_eco ? "Eco" : "Smooth");
+        break;
+    case S_FPS:      snprintf(out, len, "%s", s->fps_overlay ? "Shown" : "Hidden"); break;
+    case S_SPI:      snprintf(out, len, "%s", s->spi_safe ? "40 MHz (safe)" : "80 MHz (fast)"); break;
     case S_GPS_DEMO: snprintf(out, len, "%s", gnss_is_simulation() ? "On" : "Off"); break;
     case S_THEME:    snprintf(out, len, "%s", THEMES[s->accent % 6]); break;
     case S_TIMEOUT:  snprintf(out, len, "%u s", s->screen_timeout_s); break;
@@ -152,6 +159,14 @@ static void change(void)
         break;
     }
     case S_ROTATE:  s->rotation = (uint8_t)((s->rotation + 1) & 3); break;
+    case S_SMOOTH:  s->display_eco = !s->display_eco; break;
+    case S_FPS:     s->fps_overlay = !s->fps_overlay; break;
+    case S_SPI:     /* the SPI clock is set when the screen starts: restart */
+        s->spi_safe = !s->spi_safe;
+        settings_save();
+        ble_config_changed();
+        esp_restart();
+        return;
     case S_POWER:   /* Normal -> Performance -> Low power -> Normal */
         s->power_mode = (uint8_t)((s->power_mode + 1) % POWER_MODE_COUNT);
         break;
@@ -171,7 +186,7 @@ static void change(void)
         break;
     case S_GPS_DEMO:
         gnss_set_simulation(!gnss_is_simulation());
-        ui_toast(LV_SYMBOL_GPS, gnss_is_simulation() ? "Demo: open GPS or Adventure"
+        ui_toast(LV_SYMBOL_GPS, gnss_is_simulation() ? "Demo on: open GPS page"
                                                      : "Real GPS", C_HONEY);
         ble_config_changed();
         return;

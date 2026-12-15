@@ -29,6 +29,8 @@
 #include "esp_pm.h"
 #include "esp_ota_ops.h"
 #include "esp_lvgl_port.h"
+#include "driver/gpio.h"
+#include "board_pins.h"
 
 #include "app.h"
 #include "power.h"
@@ -449,7 +451,6 @@ void app_apply_settings(void)
     buzzer_set_volume(st->volume);
     timekeeper_set_tz(st->tz_offset_min);
     activity_set_profile(st->step_goal, st->height_cm, st->weight_kg);
-    power_apply_mode();
     motion_set_raise_sensitivity(st->raise_sens);
     motion_set_rotation(st->rotation);
     power_apply_mode();                  /* CPU speed, motion sensor, brightness cap */
@@ -459,7 +460,9 @@ void app_apply_settings(void)
     } else if (st->ble_mode == BLE_MODE_ALWAYS || power_profile()->ble_always || power_screen_is_on()) {
         ble_set_advertising(true);
     }
-    UI({ display_set_rotation(st->rotation); ui_refresh_settings(); });
+    /* smooth = full CPU speed while the screen is on; never in Low power */
+    display_set_smooth(!st->display_eco && st->power_mode != POWER_LOW);
+    UI({ display_set_rotation(st->rotation); display_show_fps(st->fps_overlay); ui_refresh_settings(); });
     ble_config_changed();
 }
 
@@ -489,7 +492,17 @@ void app_main(void)
     clockapps_init();
 
     /* Display first (dark), so a fault there is obvious on the serial log. */
-    ESP_ERROR_CHECK(display_init());
+    /* 1.3.0: the screen link runs at 80 MHz for smooth animation. If a
+     * particular panel shows noise at that speed, Settings > Display speed
+     * picks 40 MHz; holding BTN2 while the watch starts does the same for
+     * this one boot (a way back if the screen is unreadable). */
+    gpio_set_direction(BOARD_BTN2, GPIO_MODE_INPUT);
+    gpio_set_pull_mode(BOARD_BTN2, GPIO_PULLUP_ONLY);
+    vTaskDelay(pdMS_TO_TICKS(2));
+    bool btn2_held = gpio_get_level(BOARD_BTN2) == 0;
+    bool turbo = !st->spi_safe && !btn2_held;
+    if (btn2_held) ESP_LOGW(TAG, "BTN2 held at start: safe 40 MHz screen speed");
+    ESP_ERROR_CHECK(display_init(turbo));
 
     /* Hardware services. A missing sensor must not stop the watch. */
     if (motion_init(on_motion) != ESP_OK) {
@@ -499,8 +512,10 @@ void app_main(void)
     power_apply_mode();
     motion_set_raise_sensitivity(st->raise_sens);
     motion_set_rotation(st->rotation);
+    display_set_smooth(!st->display_eco && st->power_mode != POWER_LOW);
     if (lvgl_port_lock(0)) {
         display_set_rotation(st->rotation);
+        display_show_fps(st->fps_overlay);   /* LVGL shows it by default */
         lvgl_port_unlock();
     }
     battery_init(on_battery);

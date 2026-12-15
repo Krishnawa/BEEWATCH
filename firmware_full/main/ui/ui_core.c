@@ -187,8 +187,17 @@ static void show_index(int idx, bool animate)
         PAGES[idx]->update();
     }
     if (animate && s_visible) {
+        /* 1.3.0: a slightly longer slide (260 ms) that starts fast and
+         * glides to a stop ("ease out"), like a phone. LVGL's default is a
+         * constant-speed slide, which looks mechanical; we swap in the
+         * easing curve on the two animations it just created. */
+        lv_obj_t *old_scr = lv_screen_active();
         lv_screen_load_anim(s_scr[idx], dir > 0 ? LV_SCREEN_LOAD_ANIM_MOVE_LEFT : LV_SCREEN_LOAD_ANIM_MOVE_RIGHT,
-                            180, 0, false);
+                            260, 0, false);
+        lv_anim_t *a = lv_anim_get(s_scr[idx], NULL);
+        if (a) lv_anim_set_path_cb(a, lv_anim_path_ease_out);
+        a = old_scr ? lv_anim_get(old_scr, NULL) : NULL;
+        if (a) lv_anim_set_path_cb(a, lv_anim_path_ease_out);
         show_nav();
     } else {
         lv_screen_load(s_scr[idx]);

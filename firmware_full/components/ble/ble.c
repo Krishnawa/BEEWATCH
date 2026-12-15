@@ -92,16 +92,21 @@ static int build_status(char *out, size_t len)
     activity_get(&a);
     settings_t *s = settings_get();
     const esp_app_desc_t *app = esp_app_get_description();
+    /* 1.3.0: temperature of the motion-sensor chip inside the watch (NOT the
+     * air: it is warmed by the wrist). -99 = sensor not answering. */
+    motion_sample_t m;
+    motion_get(&m);
+    int chip_temp = m.ok ? (int)(m.temp_c + (m.temp_c >= 0 ? 0.5f : -0.5f)) : -99;
     return snprintf(out, len,
         "{\"t\":%lld,\"tz\":%d,\"bat\":%u,\"mv\":%u,\"chg\":%d,"
         "\"gps\":%d,\"lat\":%.6f,\"lon\":%.6f,\"alt\":%.0f,\"spd\":%.1f,"
         "\"sats\":%u,\"view\":%u,\"hdop\":%.1f,\"steps\":%lu,"
-        "\"log\":%lu,\"trk\":%u,\"fw\":\"%s\",\"ota\":%d,\"crs\":%d,\"sim\":%d}",
+        "\"log\":%lu,\"trk\":%u,\"fw\":\"%s\",\"ota\":%d,\"crs\":%d,\"sim\":%d,\"tmp\":%d}",
         (long long)time(NULL), s->tz_offset_min, b.percent, b.mv, b.charging,
         (int)g.status, g.lat, g.lon, g.alt_m, g.speed_kmh,
         g.sats_used, g.sats_in_view, g.hdop, (unsigned long)a.steps_today,
         (unsigned long)tracklog_count(), s->track_interval_s, app->version,
-        ble_ota_percent(), (int)g.course_deg, g.simulated ? 1 : 0);
+        ble_ota_percent(), (int)g.course_deg, g.simulated ? 1 : 0, chip_temp);
 }
 
 /* ---- CONFIG JSON: every setting, keys as used by "SET key value" ----------- */
@@ -112,11 +117,12 @@ static int build_config(char *out, size_t len)
         "{\"bri\":%u,\"face\":%u,\"acc\":%u,\"tmo\":%u,\"dslp\":%u,\"tz\":%d,"
         "\"ble\":%u,\"raise\":%d,\"rsens\":%u,\"chime\":%d,\"mute\":%d,\"h24\":%d,"
         "\"gsync\":%d,\"goal\":%u,\"trk\":%u,\"hgt\":%u,\"wgt\":%u,\"vol\":%u,"
-        "\"rot\":%u,\"sim\":%d,\"pwr\":%u}",
+        "\"rot\":%u,\"sim\":%d,\"pwr\":%u,\"fps\":%d,\"eco\":%d,\"spi\":%d}",
         s->brightness, s->face, s->accent, s->screen_timeout_s, s->deep_sleep_s,
         s->tz_offset_min, s->ble_mode, s->raise_to_wake, s->raise_sens, s->hourly_chime,
         s->muted, s->time_24h, s->gps_daily_sync, s->step_goal, s->track_interval_s,
-        s->height_cm, s->weight_kg, s->volume, s->rotation, gnss_is_simulation(), s->power_mode);
+        s->height_cm, s->weight_kg, s->volume, s->rotation, gnss_is_simulation(), s->power_mode,
+        s->fps_overlay, s->display_eco, s->spi_safe);
 }
 
 /* ---- SKY: [count][count x 7 bytes: sys, prn, elev, az lo, az hi, snr, used] */
@@ -376,6 +382,9 @@ static bool apply_setting(const char *k, long v)
     else if (!strcmp(k, "vol"))   s->volume = (uint8_t)CLAMP(v, 10, 100);
     else if (!strcmp(k, "rot"))   s->rotation = (uint8_t)(v & 3);
     else if (!strcmp(k, "pwr"))   s->power_mode = (uint8_t)CLAMP(v, 0, POWER_MODE_COUNT - 1);
+    else if (!strcmp(k, "fps"))   s->fps_overlay = v != 0;     /* 1.3.0 */
+    else if (!strcmp(k, "eco"))   s->display_eco = v != 0;     /* 1.3.0 */
+    else if (!strcmp(k, "spi"))   s->spi_safe = v != 0;        /* 1.3.0, needs a restart */
     else return false;
     return true;
 }
@@ -449,8 +458,15 @@ static void run_command(char *c)
     } else if (strncmp(c, "SET ", 4) == 0) {
         char key[12] = "";
         long v = 0;
+        bool spi_before = s->spi_safe;
         if (sscanf(c + 4, "%11s %ld", key, &v) == 2 && apply_setting(key, v)) {
             settings_save();
+            if (s->spi_safe != spi_before) {
+                /* the screen's SPI clock is chosen at start-up */
+                ble_send_event("RESTARTING");
+                vTaskDelay(pdMS_TO_TICKS(400));
+                esp_restart();
+            }
             s_cfg_dirty = true;
             s_status_dirty = true;
             emit(BLE_EVT_SETTINGS, key);

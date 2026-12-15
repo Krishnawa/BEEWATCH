@@ -41,6 +41,23 @@ connected to the phone, advertising, and with the buzzer sounding
 them with the `POWER` command together with the battery history, turns the
 times into estimated mAh per part and shows the charge / discharge curve.
 
+## Smooth or Eco animation (1.3+)
+
+While the screen is on, **Smooth** (the default) holds the processor at its
+full 240 MHz with a "power-management lock" (`display_set_smooth()` in
+`components/display/display.c`). Without it the power manager would slow the
+CPU to 80 MHz and nap between frames, which makes the second hand and page
+slides stutter. The lock is released the moment the screen turns off, so
+standby, light sleep and deep sleep cost exactly what they did in 1.2.
+
+The price: roughly 10-20 mA more **only while the screen is lit**. With the
+screen on about 30 minutes a day that is around 5-10 mAh a day, a few percent
+of the battery. **Eco** (Settings > Animation, or the app) gives that back.
+**Low power mode always uses Eco**, whatever the setting says.
+
+The screen link speed (80 MHz fast / 40 MHz safe) changes how quickly a
+frame travels to the screen, not the battery use in any noticeable way.
+
 ## Raise to wake calibration (1.2+)
 
 The standard detector only checks "screen turned to face up". Wrists and

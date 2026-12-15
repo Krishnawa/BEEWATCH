@@ -30,7 +30,7 @@ extern "C" {
  *
  * @return ESP_OK if everything worked, an error code otherwise.
  */
-esp_err_t display_init(void);
+esp_err_t display_init(bool turbo);   /* turbo: SPI at 80 MHz instead of 40 */
 
 /**
  * Set backlight brightness.
@@ -58,8 +58,17 @@ void display_set_wake_brightness(uint8_t percent);
  */
 void display_set_rotation(uint8_t quarter_turns);
 
+/** The FPS / CPU overlay at the bottom of the screen (Settings > FPS
+ *  counter). It counts frames LVGL actually redraws: a still screen shows a
+ *  low number, a moving one shows the real frame rate. LVGL lock held. */
+void display_show_fps(bool on);
+
 /** true if the screen is currently on. */
 bool display_is_on(void);
+
+/** Smooth mode: hold the CPU at 240 MHz while the screen is on, so
+ *  animations run at full frame rate. Off = "eco": the CPU may slow down. */
+void display_set_smooth(bool smooth);
 
 #ifdef __cplusplus
 }

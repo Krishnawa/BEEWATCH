@@ -58,6 +58,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.beewatch.app.WatchLink
 import com.beewatch.app.WatchStatus
@@ -81,6 +82,13 @@ fun WatchScreen(onOpenMap: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Header(state)
+
+        // 1.3.0: a live copy of the face on your wrist (same layout, same numbers)
+        if (connected) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                LiveWatchMirror(Modifier.fillMaxWidth(0.62f).aspectRatio(1f))
+            }
+        }
 
         val s = st ?: WatchStatus()
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {

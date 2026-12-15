@@ -29,6 +29,7 @@
 #include "esp_lcd_panel_ops.h"    /* generic LCD commands: reset, on/off ... */
 #include "esp_lcd_gc9a01.h"       /* the GC9A01-specific start-up sequence   */
 #include "esp_lvgl_port.h"        /* LVGL <-> ESP-IDF glue                   */
+#include "esp_pm.h"               /* power-management lock for smooth mode    */
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -40,9 +41,13 @@ static const char *TAG = "display";
  *  Settings you might want to tweak
  * ------------------------------------------------------------------------- */
 
-/* SPI speed. 40 MHz is safe; the GC9A01 often works at 80 MHz, which makes
- * drawing twice as fast. The plan says: try 80 MHz once everything works. */
-#define LCD_SPI_HZ           (40 * 1000 * 1000)
+/* SPI speed. 80 MHz ("turbo", the default since 1.3.0) sends a full screen
+ * in ~12 ms, enough for 60+ frames per second. GPIO11/12 are the S3's
+ * dedicated (IOMUX) SPI pins, which is what makes 80 MHz possible. If a
+ * particular panel shows garbled pixels at 80 MHz, HOLD BTN2 WHILE POWERING
+ * ON (or switch Settings > Display speed to Safe) to use 40 MHz. */
+#define LCD_SPI_HZ_TURBO     (80 * 1000 * 1000)
+#define LCD_SPI_HZ_SAFE      (40 * 1000 * 1000)
 
 /* Which SPI peripheral to use. The ESP32-S3 has SPI2 and SPI3 for us.
  * (SPI0/1 are busy talking to the flash chip.) */
@@ -51,8 +56,8 @@ static const char *TAG = "display";
 /* LVGL draws into a small piece of RAM (a "draw buffer"), then sends it to
  * the screen. 240 x 40 pixels = 1/6 of the screen per piece. With two
  * buffers, LVGL draws piece 2 while piece 1 is still being sent: faster.
- * Each buffer = 240 * 40 pixels * 2 bytes = 19.2 KB. */
-#define LCD_DRAW_LINES       40
+ * Each buffer = 240 * 60 pixels * 2 bytes = 28.8 KB. */
+#define LCD_DRAW_LINES       60      /* 1.3.0: 1/4 screen per piece, 28.8 KB each */
 
 /* Backlight PWM: 20 kHz (above human hearing, so no whine) with 10-bit
  * resolution, i.e. 1024 brightness steps (0..1023). */
@@ -129,6 +134,39 @@ void display_set_wake_brightness(uint8_t percent)
     s_saved_brightness = percent > 100 ? 100 : percent;
 }   /* brightness to restore on "on" */
 
+/* ---------------------------------------------------------------------------
+ *  Smooth mode (1.3.0): keep the CPU at full speed while the screen is on.
+ *  Normally the power manager slows the CPU to 80 MHz and naps between
+ *  frames; that saves power but makes animations stutter. A "PM lock" tells
+ *  it "not now". We hold it only while the screen is lit, so standby and
+ *  deep sleep are not affected.
+ * ------------------------------------------------------------------------- */
+static esp_pm_lock_handle_t s_fast_lock;
+static bool s_smooth, s_lock_held;
+
+static void update_fast_lock(void)
+{
+    if (s_fast_lock == NULL) {
+        esp_pm_lock_create(ESP_PM_CPU_FREQ_MAX, 0, "lcd_smooth", &s_fast_lock);
+        if (s_fast_lock == NULL) {
+            return;
+        }
+    }
+    bool want = s_on && s_smooth;
+    if (want && !s_lock_held) {
+        esp_pm_lock_acquire(s_fast_lock);
+    } else if (!want && s_lock_held) {
+        esp_pm_lock_release(s_fast_lock);
+    }
+    s_lock_held = want;
+}
+
+void display_set_smooth(bool smooth)
+{
+    s_smooth = smooth;
+    update_fast_lock();
+}
+
 void display_power(bool on)
 {
     if (on == s_on || s_panel == NULL) {
@@ -156,6 +194,7 @@ void display_power(bool on)
         lvgl_port_stop();
     }
     s_on = on;
+    update_fast_lock();
     ESP_LOGI(TAG, "screen %s", on ? "ON" : "OFF");
 }
 
@@ -167,7 +206,7 @@ bool display_is_on(void)
 /* ---------------------------------------------------------------------------
  *  The main start-up function
  * ------------------------------------------------------------------------- */
-esp_err_t display_init(void)
+esp_err_t display_init(bool turbo)
 {
     ESP_LOGI(TAG, "starting backlight (off for now)");
     ESP_RETURN_ON_ERROR(backlight_init(), TAG, "backlight");
@@ -175,7 +214,7 @@ esp_err_t display_init(void)
     /* ---- 1. SPI bus: tell the ESP32 which pins are clock and data. -------
      * The display never talks back, so there is no MISO (input) pin (-1).
      * max_transfer_sz = the largest block we send at once = one draw buffer. */
-    ESP_LOGI(TAG, "starting SPI bus at %d MHz", LCD_SPI_HZ / 1000000);
+    ESP_LOGI(TAG, "starting SPI bus at %d MHz", turbo ? 80 : 40);
     const spi_bus_config_t bus = {
         .sclk_io_num     = BOARD_LCD_SCK,
         .mosi_io_num     = BOARD_LCD_MOSI,
@@ -195,7 +234,7 @@ esp_err_t display_init(void)
         .cs_gpio_num       = BOARD_LCD_CS,
         .dc_gpio_num       = BOARD_LCD_DC,
         .spi_mode          = 0,          /* clock idles low, data read on rising edge */
-        .pclk_hz           = LCD_SPI_HZ,
+        .pclk_hz           = turbo ? LCD_SPI_HZ_TURBO : LCD_SPI_HZ_SAFE,
         .trans_queue_depth = 10,         /* up to 10 transfers waiting in line */
         .lcd_cmd_bits      = 8,          /* GC9A01 commands are 1 byte          */
         .lcd_param_bits    = 8,          /* ...and so are their parameters      */
@@ -235,6 +274,8 @@ esp_err_t display_init(void)
      * We pin it to core 1 as the plan says (radios will live on core 0). */
     lvgl_port_cfg_t lvgl_cfg = ESP_LVGL_PORT_INIT_CONFIG();
     lvgl_cfg.task_affinity = 1;
+    lvgl_cfg.task_priority = 5;           /* 1.3.0: above the app loop, smoother animation */
+    lvgl_cfg.timer_period_ms = 2;         /* check LVGL timers every 2 ms (was 5) */
     lvgl_cfg.task_stack    = 10 * 1024;   /* firmware_full: games + charts need a little more */
     ESP_RETURN_ON_ERROR(lvgl_port_init(&lvgl_cfg), TAG, "LVGL port");
 
@@ -261,6 +302,7 @@ esp_err_t display_init(void)
     };
     lv_display_t *disp = lvgl_port_add_disp(&disp_cfg);
     s_disp = disp;
+    ESP_LOGI(TAG, "SPI %d MHz, %d-line double DMA buffers", turbo ? 80 : 40, LCD_DRAW_LINES);
     if (disp == NULL) {
         ESP_LOGE(TAG, "LVGL could not add the display (out of memory?)");
         return ESP_FAIL;
@@ -285,4 +327,78 @@ void display_set_rotation(uint8_t quarter_turns)
     };
     lv_display_set_rotation(s_disp, R[quarter_turns & 3]);
     lv_obj_invalidate(lv_screen_active());
+}
+
+/* ---------------------------------------------------------------------------
+ *  FPS overlay (1.3.0)
+ *
+ *  LVGL only redraws when something on screen changed. Every finished
+ *  redraw is one "frame". We count them for half a second and also time how
+ *  long each frame took to draw and send. The result sits in a small pill
+ *  at the bottom of the screen, on LVGL's "system layer" (above every page).
+ *    "60 FPS  6 ms"  - 60 redraws in the last second, ~6 ms each.
+ *  A still screen shows a low number: nothing moved, so nothing was drawn.
+ * ------------------------------------------------------------------------- */
+static lv_obj_t  *s_fps_pill, *s_fps_label;
+static lv_timer_t *s_fps_timer;
+static uint32_t   s_frames, s_render_ms_sum, s_render_start;
+
+static void fps_event_cb(lv_event_t *e)
+{
+    lv_event_code_t code = lv_event_get_code(e);
+    if (code == LV_EVENT_RENDER_START) {
+        s_render_start = lv_tick_get();
+    } else if (code == LV_EVENT_RENDER_READY) {
+        s_frames++;
+        s_render_ms_sum += lv_tick_elaps(s_render_start);
+    }
+}
+
+static void fps_timer_cb(lv_timer_t *t)
+{
+    (void)t;
+    static uint32_t last;
+    uint32_t elapsed = lv_tick_elaps(last);
+    last = lv_tick_get();
+    if (elapsed == 0) return;
+    uint32_t fps = (s_frames * 1000 + elapsed / 2) / elapsed;
+    uint32_t avg = s_frames ? s_render_ms_sum / s_frames : 0;
+    s_frames = 0;
+    s_render_ms_sum = 0;
+    lv_color_t c = fps >= 45 ? lv_color_hex(0x22C55E) : fps >= 25 ? lv_color_hex(0xFFB300)
+                                                                  : lv_color_hex(0x9CA3AF);
+    lv_obj_set_style_text_color(s_fps_label, c, 0);
+    lv_label_set_text_fmt(s_fps_label, "%u FPS  %u ms", (unsigned)fps, (unsigned)avg);
+}
+
+void display_show_fps(bool on)
+{
+    if (s_disp == NULL) {
+        return;
+    }
+    if (on && s_fps_pill == NULL) {
+        lv_obj_t *layer = lv_display_get_layer_sys(s_disp);
+        s_fps_pill = lv_obj_create(layer);
+        lv_obj_remove_style_all(s_fps_pill);
+        lv_obj_set_size(s_fps_pill, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+        lv_obj_set_style_bg_color(s_fps_pill, lv_color_hex(0x000000), 0);
+        lv_obj_set_style_bg_opa(s_fps_pill, LV_OPA_70, 0);
+        lv_obj_set_style_radius(s_fps_pill, 8, 0);
+        lv_obj_set_style_pad_hor(s_fps_pill, 6, 0);
+        lv_obj_set_style_pad_ver(s_fps_pill, 1, 0);
+        lv_obj_set_clickable(s_fps_pill, false);
+        lv_obj_align(s_fps_pill, LV_ALIGN_BOTTOM_MID, 0, -14);   /* inside the round edge */
+        s_fps_label = lv_label_create(s_fps_pill);
+        lv_obj_set_style_text_font(s_fps_label, &lv_font_montserrat_12, 0);
+        lv_label_set_text(s_fps_label, "-- FPS");
+        lv_display_add_event_cb(s_disp, fps_event_cb, LV_EVENT_RENDER_START, NULL);
+        lv_display_add_event_cb(s_disp, fps_event_cb, LV_EVENT_RENDER_READY, NULL);
+        s_fps_timer = lv_timer_create(fps_timer_cb, 500, NULL);
+    } else if (!on && s_fps_pill != NULL) {
+        lv_timer_delete(s_fps_timer);
+        s_fps_timer = NULL;
+        lv_display_remove_event_cb_with_user_data(s_disp, fps_event_cb, NULL);
+        lv_obj_delete(s_fps_pill);
+        s_fps_pill = s_fps_label = NULL;
+    }
 }

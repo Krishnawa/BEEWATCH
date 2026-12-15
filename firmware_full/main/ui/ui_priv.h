@@ -45,10 +45,8 @@ extern const ui_page_t page_games;
 extern const ui_page_t page_settings;
 extern const ui_page_t page_raisecal;     /* hidden: raise-to-wake calibration */
 
-/* ---- face_adventure.c: the dash face, drawn inside page_face ---------- */
-void adv_build(lv_obj_t *layer);
-void adv_update(void);
-void page_face_refresh(void);
+/* ---- page_face.c ---------------------------------------------------------- */
+void page_face_refresh(void);   /* Settings / phone changed face or theme */
 
 /* ---- palette ---------------------------------------------------------------- */
 #define C_BG      0x000000

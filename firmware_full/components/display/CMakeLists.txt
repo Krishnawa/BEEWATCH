@@ -12,6 +12,6 @@ idf_component_register(
     SRCS          "display.c"
     INCLUDE_DIRS  "include"
     REQUIRES      lvgl__lvgl
-    PRIV_REQUIRES board esp_lcd esp_driver_spi esp_driver_ledc esp_driver_gpio
+    PRIV_REQUIRES board esp_pm esp_lcd esp_driver_spi esp_driver_ledc esp_driver_gpio
                   espressif__esp_lvgl_port espressif__esp_lcd_gc9a01
 )

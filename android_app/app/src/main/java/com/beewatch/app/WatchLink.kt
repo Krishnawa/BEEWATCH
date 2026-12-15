@@ -75,6 +75,9 @@ object WatchLink {
     private val _power = MutableStateFlow<PowerReport?>(null)
     /** The last power report from the watch. */
     val power: StateFlow<PowerReport?> = _power
+    /** The last weather sent to the watch and when (for the face mirror). */
+    private val _weather = MutableStateFlow<Pair<Weather.Now, Long>?>(null)
+    val weather: StateFlow<Pair<Weather.Now, Long>?> = _weather
     private val _cal = MutableStateFlow<String?>(null)
     /** Raise calibration progress from the watch: "CAL START", "CAL 2/3", "CAL DONE" ... */
     val calibration: StateFlow<String?> = _cal
@@ -463,7 +466,9 @@ object WatchLink {
             else -> return false.also { say("No position yet for the weather") }
         }
         val w = Weather.fetch(lat, lon) ?: return false.also { say("Weather download failed") }
-        return command("WEATHER ${w.tempC} ${w.code} ${w.text}")
+        val ok = command("WEATHER ${w.tempC} ${w.code} ${w.text}")
+        if (ok) _weather.value = w to System.currentTimeMillis()
+        return ok
     }
 
     /** Download new location points from the watch. */

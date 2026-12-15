@@ -15,7 +15,7 @@ The phone side is the Android app in [`../android_app/`](../android_app/).
 
 | Area | Features |
 |---|---|
-| **Watch faces** | Analog (sweeping second hand), Digital (big 1.4x digits), Hybrid, and **Adventure**: a rally-dash with a 0–160 km/h speed gauge, compass tape, altitude, satellites, lean bar and coordinates (turns green with a fix, keeps the GPS on while showing). Step-goal ring around the edge, battery arc, Bluetooth / GPS / alarm / charging icons, date, weather from the phone. Flashlight. |
+| **Watch faces** | Analog, Digital (big 1.4x digits), Hybrid, and two premium faces (1.3): **Chrono** (analog with sub-dials for steps, battery and GPS satellites, a date window, temperature + altitude and your coordinates) and **Info** (big digital time inside a sweeping seconds ring, coordinates with the age of the fix, tiles for altitude, temperature, satellites and steps). Hands and the seconds ring move every frame (up to 60 fps); an optional FPS counter shows the real rate. Step-goal ring around the edge, battery arc, Bluetooth / GPS / alarm / charging icons, date, weather from the phone. Flashlight. |
 | **GPS (RYS8830)** | Position page with coordinates, altitude, speed, satellites used / in view, HDOP, time to first fix. **Turns green when there is a fix**, amber while searching. Sky view (where each satellite is, colour per system), signal-strength bars. |
 | **Time** | Clock set from GPS (aligned to the PPS pulse, < 1 ms) or from the phone. Daily automatic GPS clock sync. Time zones. 12 / 24 h. Keeps time in deep sleep with the 32.768 kHz crystal. |
 | **Alarms** | 4 alarms, days of the week, snooze. Wake the watch from deep sleep exactly on time. |
@@ -29,7 +29,7 @@ The phone side is the Android app in [`../android_app/`](../android_app/).
 | **Power** | **Three power modes**: Performance (everything on, no deep sleep), Normal, Low power (just the time; GPS only if the clock could not be set any other way for 3 days). Usage per day (screen-on time, GPS, Bluetooth, sleep) for the app's battery page. Screen off after a few seconds, CPU naps (light sleep), **deep sleep** after a minute with wake-up by button, by raising your wrist, or by timer (alarm, timer, next location point, battery sample). |
 | **Sound** | First-power-on melody, alarm / timer / find-me tunes, game sounds, mute, **volume** 10–100 %. |
 | **Display** | Brightness, **rotation 0/90/180/270°** (180° = other wrist; the level and tilt game turn with it), 6 theme colours. |
-| **GPS demo** | Settings → GPS demo (or the app) makes the watch invent a ride and a sky full of satellites, to try the GPS page, the Adventure face and the app's map indoors. Points logged in demo mode are marked. |
+| **GPS demo** | Settings → GPS demo (or the app) makes the watch invent a ride and a sky full of satellites, to try the GPS page, the faces and the app's map indoors. Points logged in demo mode are marked. |
 
 ## Button controls
 
@@ -43,7 +43,7 @@ When the screen is off, any press only wakes it.
 
 | Page | BTN2 short | BTN2 long |
 |---|---|---|
-| Watch face | Next face style (analog → digital → hybrid → adventure) | Flashlight on/off |
+| Watch face | Next face style (analog → digital → hybrid → chrono → info) | Flashlight on/off |
 | GPS | Position → Sky → Signals | Save this position to the log now |
 | Activity | Today ↔ 7-day chart | |
 | Stopwatch | Start / stop | Lap (running) / reset (stopped) |
@@ -79,6 +79,7 @@ The first build downloads LVGL and the display drivers (as in `firmware/`).
 5. [docs/05-BLUETOOTH-PROTOCOL.md](docs/05-BLUETOOTH-PROTOCOL.md): the Bluetooth service the app talks to
 6. [docs/06-POWER-AND-DEEP-SLEEP.md](docs/06-POWER-AND-DEEP-SLEEP.md): power states, wake-up sources, battery life
 7. [docs/07-FEATURES.md](docs/07-FEATURES.md): the plan's full feature list, what is done and what is next
+8. **[docs/08-WHATS-NEW.md](docs/08-WHATS-NEW.md): every update (1.1, 1.2, 1.3) explained in plain language: what changed, why, and how it works. Start here if you are not a programmer.**
 
 ## Versions used
 

@@ -40,7 +40,7 @@ typedef enum {
     GNSS_USER_TIMESYNC= 1 << 2,   /* daily clock sync                 */
     GNSS_USER_PHONE   = 1 << 3,   /* the phone app asked for live GPS */
     GNSS_USER_GAME    = 1 << 4,
-    GNSS_USER_FACE    = 1 << 5,   /* adventure watch face is showing  */
+    GNSS_USER_FACE    = 1 << 5,   /* (unused since 1.3.0)              */
 } gnss_user_t;
 
 typedef enum {
