@@ -32,3 +32,4 @@ fp-info-cache
 
 # Android app needs its XML files
 !android_app/**/*.xml
+!firmware_full/partitions.csv
