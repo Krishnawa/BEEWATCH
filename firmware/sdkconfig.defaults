@@ -1,0 +1,57 @@
+# =============================================================================
+#  BEEWATCH MK-2 - default chip and library settings ("sdkconfig.defaults")
+# =============================================================================
+#
+#  ESP-IDF has thousands of settings (clock speeds, log levels, which features
+#  of LVGL to include, ...). They all live in a generated file called
+#  "sdkconfig". That file is long and machine-written, so instead we keep ONLY
+#  the settings we care about here. When "sdkconfig" does not exist yet,
+#  ESP-IDF starts from its own defaults and then applies the lines below.
+#
+#  To browse every setting in a menu:   idf.py menuconfig
+#  If you change THIS file, delete "sdkconfig" (or run "idf.py fullclean")
+#  so the new defaults are picked up.
+#
+#  Lines starting with # are comments. "=y" means yes/on.
+# =============================================================================
+
+# ---- Chip --------------------------------------------------------------------
+# Our board uses an ESP32-S3FH4R2: ESP32-S3 with 4 MB of flash inside the chip.
+CONFIG_IDF_TARGET="esp32s3"
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+
+# Run the CPU at its full 240 MHz while we develop. Power saving comes later
+# (milestone M1 in the plan).
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+
+# ---- Flash layout ("partition table") ---------------------------------------
+# "Single app, large" = one 1.5 MB slot for our program. Plenty for now.
+# Later milestones switch to two slots so the watch can update over the air.
+CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y
+
+# ---- USB / serial console ----------------------------------------------------
+# The ESP32-S3 has a built-in USB port that acts as a serial port
+# (/dev/ttyACM0 on Linux). Send our log messages (ESP_LOGI etc.) there.
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+
+# ---- FreeRTOS (the small operating system inside ESP-IDF) --------------------
+# 1000 "ticks" per second = 1 ms timing resolution. Makes button timing and
+# LVGL animations smoother than the default 100 Hz.
+CONFIG_FREERTOS_HZ=1000
+
+# ---- Compiler ----------------------------------------------------------------
+# Optimise for speed (bigger code, faster drawing).
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+
+# ---- LVGL (graphics library) -------------------------------------------------
+# 16-bit colour (RGB565) is what the GC9A01 display understands.
+CONFIG_LV_COLOR_DEPTH_16=y
+# Redraw the screen at most every 16 ms (about 60 frames per second).
+CONFIG_LV_DEF_REFR_PERIOD=16
+# Fonts: LVGL ships the "Montserrat" font in many sizes. Each size costs flash,
+# so we only switch on the ones the bring-up screen uses.
+CONFIG_LV_FONT_MONTSERRAT_14=y
+CONFIG_LV_FONT_MONTSERRAT_20=y
+CONFIG_LV_FONT_MONTSERRAT_28=y
+CONFIG_LV_FONT_MONTSERRAT_48=y
+CONFIG_LV_FONT_DEFAULT_MONTSERRAT_14=y

@@ -1,0 +1,23 @@
+# =============================================================================
+#  Libraries the display component needs from the internet
+# =============================================================================
+#  The "IDF Component Manager" reads this file during the build, downloads the
+#  listed libraries from https://components.espressif.com and stores them in
+#  firmware/managed_components/. Exact versions are then written to
+#  firmware/dependencies.lock so every build uses the same code.
+#
+#  Version rules:  "~9.6.0" = 9.6.x (bug fixes only)
+#                  "^2.9.3" = 2.9.3 or newer, but below 3.0.0
+# =============================================================================
+dependencies:
+  idf: ">=6.0"
+
+  # LVGL: the graphics library (widgets, fonts, anti-aliased drawing).
+  lvgl/lvgl: "~9.6.0"
+
+  # Espressif's glue between LVGL and ESP-IDF: runs LVGL in its own task,
+  # handles the draw buffers and the "flush pixels to screen" callback.
+  espressif/esp_lvgl_port: "^2.9.3"
+
+  # Driver for the GC9A01 round display controller (its start-up commands).
+  espressif/esp_lcd_gc9a01: "^2.0.4"
