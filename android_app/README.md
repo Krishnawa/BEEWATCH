@@ -71,5 +71,13 @@ the screen is on and 2 minutes after; "Always on": all the time, more battery).
 | `Weather.kt` | current weather from Open-Meteo (no API key) |
 | `ui/` | the six tabs (`WatchScreen`, `JourneysScreen`, `SkyScreen`, `BatteryScreen`, `SettingsScreen`, `ToolsScreen`), the map (`MapScreen.kt` = `TrackMap`) and the theme |
 
+## Tests
+
+`./gradlew test` draws every screen on the PC (Robolectric, no phone needed) and
+fails if any of them crashes: the Sky page with no watch, no data yet, satellites
+but no fix, a fix, recorded signals, Clear and the time windows; the other five
+tabs; and the "needs Bluetooth permission" page. The tests are in
+`app/src/test/` and are not part of the app.
+
 Versions: Kotlin 2.0.21, Android Gradle Plugin 8.7.3, Gradle 8.11.1,
 Compose BOM 2024.12.01, osmdroid 6.1.20, min Android 8.0, target Android 15.

@@ -42,6 +42,9 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+    }
     kotlinOptions {
         jvmTarget = "17"
     }
@@ -67,4 +70,18 @@ dependencies {
 
     // OpenStreetMap map view (no API key needed)
     implementation("org.osmdroid:osmdroid-android:6.1.20")
+
+    // Tests only (not in the app): every screen is drawn on the PC with Robolectric,
+    // in every state (no watch, no data, no fix, fix, recorded signals) and must not crash.
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation(composeBom)
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")   // test activity, debug builds only
+}
+
+// The screen tests run on the debug build (it carries the test activity they need);
+// running the same tests again against the release build adds nothing.
+androidComponents {
+    beforeVariants(selector().withBuildType("release")) { it.enableUnitTest = false }
 }

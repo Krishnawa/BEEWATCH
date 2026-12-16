@@ -499,7 +499,9 @@ private fun SignalTrendCard(highlight: Int?, onPick: (Int) -> Unit, connected: B
                     }
                 }
             }
-            val lastSnr = inWin.last().snr
+            // No samples in the window (page just opened, no watch data yet, or after Clear):
+            // there is nothing to list, so this must not assume a last sample exists.
+            val lastSnr = inWin.lastOrNull()?.snr ?: emptyMap()
             val chipKeys = inWin.flatMap { it.snr.keys }.toSet().sortedByDescending { lastSnr[it] ?: 0 }
             if (chipKeys.isNotEmpty()) {
                 Text("Tap a satellite to highlight it:", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))

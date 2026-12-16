@@ -23,8 +23,9 @@ object SignalHistory {
     private val _samples = MutableStateFlow<List<Sample>>(emptyList())
     val samples: StateFlow<List<Sample>> = _samples
 
-    /** Last known details of every satellite in the history (for names and colours). */
-    val seen = HashMap<Int, Satellite>()
+    /** Last known details of every satellite in the history (for names and colours).
+     *  Written from the Bluetooth thread, read by the screen: a concurrent map. */
+    val seen = java.util.concurrent.ConcurrentHashMap<Int, Satellite>()
 
     @Synchronized
     fun add(sats: List<Satellite>, now: Long = System.currentTimeMillis()) {
