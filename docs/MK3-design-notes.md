@@ -328,8 +328,9 @@ Copy this into the MK3 schematic review.
 ## 6. New features for MK3
 
 You asked for: a battery fuel gauge, a crown dial (if it is easy), a light
-sensor, a haptic driver, wireless charging, a magnetometer, and a brighter,
-better display. The rule for every pick: **very small footprint and budget
+sensor, a haptic driver, wireless charging, a magnetometer, a brighter,
+better **touch** display, and a better IMU, plus a check that the ESP32-S3
+can run it all (section 6.9). The rule for every pick: **very small footprint and budget
 friendly**, and every part must be one JLCPCB/LCSC can assemble.
 
 The reference design is
@@ -354,7 +355,9 @@ stock changes week to week, so check them again on the day you order.
 | Haptics | **DRV2605L** + coin LRA or ERM motor | VSSOP-10, 3 × 3 mm | $0.80 + motor $0.5–2 | I2C + 1 enable | DRV2624 (WCSP) |
 | Wireless charging | **BQ51050B** Qi receiver/charger + Würth **760308101219** Ø15 mm coil | VQFN-20 4.5 × 3.5 mm (or DSBGA 3 × 1.9 mm) | ~$4–5 + coil | 1–2 (charge status, optional enable) | BQ51052B (4.35 V version) |
 | Magnetometer | **QMC5883P** | LGA-16, 3 × 3 mm | $0.90 | I2C only | LIS2MDL ($3+, out of stock at LCSC) |
-| Display | **1.43" round AMOLED, 466 × 466, CO5300 driver, QSPI** | FPC, 24 pins | ~$10–20 bare panel | 8–9 (QSPI + reset + enable + TE) | JDI LPM013M091A |
+| Display | **1.43" round AMOLED, 466 × 466, CO5300 driver, QSPI, touch version** (FT3168 / CHSC6417 touch on the FPC) | FPC, 24 pins | ~$10–20 bare panel (estimate) | 9 display + 2 touch | JDI LPM013M091A |
+| IMU | **BMI270** (replaces MPU-6050) | LGA-14, 2.5 × 3 mm | ~$1.25 | I2C + 1 interrupt | LIS2DUX12 (accelerometer only) |
+| Controller | **ESP32-S3R8** + 16 MB QSPI flash (replaces ESP32-S3FH4R2) | QFN-56 7 × 7 mm + WSON-8 | ~$2.10 + ~$1 | – | nRF52833 |
 
 All the sensors share the **one I2C bus** MK2 already has (GPIO3/GPIO4).
 Their addresses do not clash, but check each one against the final list.
@@ -497,7 +500,7 @@ case, you can still charge.
   usual "draw a figure 8" routine. The crown magnet **moves** when turned, so
   put it on the opposite side of the board.
 - Use the accelerometer for tilt compensation. If you replace the MPU-6050
-  (section 4.5), an IMU + this magnetometer gives a good compass.
+  (section 6.11), the BMI270 + this magnetometer gives a good compass.
 
 ### 6.8 Brighter, better display: 1.43" round AMOLED (CO5300, QSPI)
 
@@ -549,44 +552,139 @@ pairing is proven, and LVGL drivers exist.
     power for always-on. It is dim indoors without its backlight, costly and
     hard to buy new. Choose it only if battery life beats looks.
 
-### 6.9 ESP32-S3 pin budget
+### 6.9 Can the ESP32-S3 do all of this? Yes. Which ESP32-S3, and the pin map
 
-The ESP32-S3FH4R2 has GPIO0–21 and GPIO33–48 free for the board.
-GPIO26–32 go to the in-package flash/PSRAM, and GPIO19/20 are USB.
-**Only GPIO0–21 can wake the chip from deep sleep**, so keep those for
-buttons, crown and interrupts, and move the display and other
-"awake-only" signals to the high GPIOs.
+**Short answer: yes, keep the ESP32-S3.** Waveshare's
+ESP32-S3-Touch-AMOLED-1.43 board already runs this kind of panel, with FT3168
+touch and a QMI8658 IMU on an ESP32-S3, with Wi-Fi and BLE. So the
+display, touch and sensors are a proven combination. The other parts
+(GNSS on a UART, and the I2C sensors) add very little CPU load. The
+firmware you already have (ESP-IDF, LVGL, BLE) carries over.
 
-| Function | MK2 pins | MK3 pins | Notes |
+**What to change: use the ESP32-S3R8 + external 16 MB flash instead of the
+ESP32-S3FH4R2.**
+
+| | ESP32-S3FH4R2 (MK2) | ESP32-S3R8 (MK3 suggestion) |
+|---|---|---|
+| PSRAM | 2 MB quad | 8 MB **octal** (about twice as fast) |
+| Flash | 4 MB inside | none inside: add 16 MB QSPI flash (e.g. W25Q128JV in WSON-8, about $1) |
+| Price (LCSC) | ~$2–3 | ~$2.10 + flash |
+| GPIO33–37 | free | used by the octal PSRAM |
+| Why | – | A 466 × 466 frame is 434 KB. Octal PSRAM lets LVGL redraw it smoothly, and 16 MB holds watch faces, fonts and maps. This is the chip Waveshare uses with this display. |
+
+The FH4R2 would still *work* with partial redraws, just with slower full-screen
+animation. If MK3 runs out of pins it is the fallback, because it frees
+GPIO33–37.
+
+**Where the ESP32-S3 is weaker**: Bluetooth power. While connected, its radio
+costs several times more than a Nordic nRF chip's. Firmware can keep that
+reasonable with long BLE connection intervals and light sleep. This is the
+only real reason to consider another controller:
+
+- **nRF52840 / nRF5340** (Nordic): much better BLE battery life, but only
+  256–512 KB RAM, no PSRAM, and slower. Driving a 466 × 466 colour AMOLED smoothly
+  is hard. That is why the Dive_Computer V2 uses a low-colour reflective LCD
+  with its nRF52833.
+- **Ambiq Apollo4 + a BLE chip**: what some commercial watches use. It is very
+  low power with a graphics engine, but costs more, has fewer hobby tools,
+  and would mean rewriting all the firmware.
+
+Neither is worth it for MK3. Stay on ESP32-S3 and spend the effort on the
+power fixes in section 4.
+
+**Pin map for ESP32-S3R8** (GPIO26–37 are taken by flash and PSRAM, 19/20 by
+USB, 43/44 kept for the console, and 45/46 left alone because they are
+strapping pins. **GPIO45 high at boot switches the flash supply to 1.8 V.**
+**Only GPIO0–21 can wake the chip from deep sleep**, so those go to
+interrupts.)
+
+| GPIO | MK3 use | Wake pin? |
+|---|---|---|
+| 0, 1 | Buttons (keep one or two, even with crown and touch) | yes |
+| 2 | Buzzer, or **spare** if haptics replace it | |
+| 3, 4 | I2C: IMU, compass, light, fuel gauge, haptics, crown, touch, (charger) | |
+| 5, 6, 7 | GNSS EN, RST, PPS | |
+| 8 | Crown interrupt (TMAG5273) | yes |
+| 9 | Touch interrupt | yes |
+| 10 | Charger CHG (can wake the watch when you put it on charge) | yes |
+| 11 | Display TE (tearing sync, optional) | |
+| 12 | Touch reset | |
+| 13 | IMU interrupt (raise-to-wake, steps) | yes |
+| 14 | Haptic EN | |
+| 15, 16 | 32.768 kHz crystal (keep: accurate time in deep sleep) | |
+| 17, 18 | GNSS UART TX, RX | |
+| 21 | Display enable (power IC on the FPC) | |
+| 38, 39 | Display QSPI CS, CLK | |
+| 40, 41, 42, 47 | Display QSPI D0–D3 | |
+| 48 | Display reset | |
+
+It fits, with GPIO2 spare if the buzzer goes. The fuel gauge's alert pin is
+not wired; firmware reads the gauge on a timer, which it already does for
+the battery. If you need more pins later: drop TE (GPIO11), or share one reset
+line between display and touch. This is a draft: confirm it against the
+ESP32-S3 datasheet's pin tables when drawing the MK3 schematic.
+
+### 6.10 Touch
+
+Use the **touch version** of the 1.43" AMOLED. The touch controller sits on
+the display's FPC, so it adds no chip to the main board:
+
+- **Controller**: FT3168 (Waveshare's panel) or CHSC6417 (Panox TR143R2404A).
+  Both are I2C, with INT and RST lines. They share the main I2C bus, or a
+  separate one if their address clashes. LVGL and ESP-IDF drivers exist for
+  both FocalTech and Chipsemi controllers.
+- **Supply**: TP_VCC 3.3 V.
+- **Sleep**: either put the touch controller fully to sleep in deep sleep
+  (the watch wakes by button, crown or wrist raise), or leave it in its
+  low-power "monitor" mode so a tap wakes the watch. The second costs extra
+  current all the time. Measure it before choosing. Start with
+  "raise or crown to wake".
+- **Enclosure**: touch works through the cover glass that is already on the
+  panel. Do not add a second glass or a gap above it, and keep the case lip
+  from pressing on the touch area.
+- **Price**: the touch version costs a few dollars more than the plain
+  panel. Exact prices vary by seller.
+
+### 6.11 IMU (replacing the MPU-6050): BMI270
+
+| | MPU-6050 (MK2) | **BMI270** (pick) | QMI8658A (cheaper backup) |
 |---|---|---|---|
-| I2C (IMU, mag, light, gauge, haptic, crown, touch) | 3, 4 | 3, 4 | One shared bus, 4.7 kΩ pull-ups, run at 400 kHz |
-| Buttons | 0, 1 | 0, 1 | Wake pins |
-| IMU interrupt | 13 | 13 | Wake pin |
-| Crown interrupt | – | e.g. 8 | Wake pin (open-drain, pull-up) |
-| Touch interrupt / reset | – | e.g. 9 / 47 | INT must be a wake pin |
-| Fuel gauge alert | – | e.g. 10 (optional) | Wake pin, so a low battery can wake the watch |
-| Charger CHG | 34 | 34 | Awake-only |
-| Haptic EN | – | 35 | Awake-only |
-| Light sensor interrupt | – | none, poll it | Saves a pin |
-| GNSS (EN, RST, PPS, TX, RX) | 5, 6, 7, 17, 18 | 5, 6, 7, 17, 18 | Unchanged |
-| Display | 8, 9, 10, 11, 12, 21 (6) | QSPI CS, CLK, D0–D3 + RST + EN + TE on 33, 36–42, 48 (9) | All awake-only, high GPIOs |
-| Buzzer | 2 | 2 (or drop) | |
-| Battery divider | 14, 36 | **freed** | Fuel gauge replaces it |
-| USB | 19, 20 | 19, 20 | |
-| 32 kHz crystal | 15, 16 | 15, 16 | |
-| UART0 console | 43, 44 | 43, 44 | Keep for debugging |
+| Size | 4 × 4 mm QFN-24 | **2.5 × 3 mm** LGA-14 | 2.5 × 3 mm LGA-14 |
+| Price (LCSC) | – | ~$1.25 (in stock) | ~$1.01 |
+| Made for | general use (discontinued design) | **wearables** | phones and gadgets |
+| Step counter on the chip | no | **yes, tuned for the wrist** | yes (pedometer) |
+| Gestures / wrist raise | no (firmware does it) | **yes** (wrist gestures, any/no-motion) | wake-on-motion, tap |
+| Power | 10–140 µA in cycle mode | 685 µA with the gyro at full rate; accelerometer-only low-power mode much lower | similar class |
 
-Result: everything fits, with GPIO11, 12, 14 and 21 still spare. Leave GPIO45 and GPIO46 unused or lightly pulled down: they are strapping pins, and **GPIO45 high at boot switches VDD_SPI to 1.8 V**, which would stop the 3.3 V in-package flash.
-This is a draft. Confirm it in the MK3 schematic against the
-ESP32-S3 datasheet's strapping-pin and RTC-pin tables.
+**Why BMI270**:
 
-### 6.10 What the new parts cost in battery
+- Bosch designed it for smartwatches and fitness bands. Step counting and
+  wrist gestures run **inside the sensor**, so the ESP32 can stay in deep
+  sleep while steps are counted. On MK2 the watch has to wake up to count
+  steps.
+- It is small, cheap and in stock.
+- It also has a gyroscope, for games and for tilt-compensating the compass
+  (6.7).
+
+**One firmware note**: the BMI270 needs an 8 KB configuration file written to
+it at every power-up. Bosch's open-source driver (BMI270_SensorAPI, also on
+Arduino and ESP-IDF) does this for you. **QMI8658A** is the backup: a little
+cheaper, used on the Waveshare board, but its step counter is less proven for
+wrist use.
+
+Keep the IMU away from the haptic motor (vibration shows up as fake steps)
+and near the centre of the board.
+
+### 6.12 What the new parts cost in battery
+
 
 | Part | While the watch is awake | In deep sleep |
 |---|---|---|
 | AMOLED | ~3–17 mA depending on content and brightness | ~2 µA (deep standby) or 0 (enable off) |
 | Fuel gauge MAX17048 | ~23 µA | ~3 µA (always on, it must keep tracking) |
 | Crown TMAG5273 | ~2.3 mA only while sampling fast; use ~1 µA wake mode | ~1 µA (watching for a turn) |
+| Touch controller | small, while the screen is on | 0 if put to sleep; more if left in monitor mode to wake on tap |
+| IMU BMI270 | accelerometer + step counter running; gyro only when needed | accelerometer-only low-power mode, counting steps on its own |
 | Light sensor LTR-303 | short readings every few seconds | standby |
 | Magnetometer | only while the compass page is open | suspend |
 | Haptics DRV2605L | 60–90 mA, only while buzzing | EN low, ~0 |
@@ -596,7 +694,7 @@ So the new features add **about 5–10 µA** to deep sleep. That is small next
 to the regulator fix in section 4.1, and the AMOLED should **reduce**
 screen-on current compared with the MK2 backlight.
 
-### 6.11 How the case changes (summary)
+### 6.13 How the case changes (summary)
 
 - **Diameter grows** to fit the 1.43" AMOLED (about 46–48 mm), unless you
   choose the 1.32" panel. A new bezel and display seat are needed.
@@ -628,5 +726,6 @@ screen-on current compared with the MK2 backlight.
 - [1.43" AMOLED panel datasheet, CO5300 (Panox TR143R2404A)](https://www.panoxdisplay.com/uploadfile/datasheet/TR143R2404A.pdf) and [Waveshare ESP32-S3-Touch-AMOLED-1.43](https://www.waveshare.com/esp32-s3-touch-amoled-1.43.htm)
 - [TMAG5273 (TI)](https://www.ti.com/product/tmag5273): SOT-23-6, 1 µA wake-and-sleep, built-in angle calculation
 - [BQ51050B (Digi-Key)](https://www.digikey.com/en/products/detail/texas-instruments/BQ51050BYFPR/4341423): about $4–5
+- [Bosch BMI270](https://www.bosch-sensortec.com/products/motion-sensors/imus/bmi270/), [BMI270 at LCSC](https://www.lcsc.com/product-detail/C2836813.html), [QMI8658A at LCSC](https://www.lcsc.com/product-detail/C3021082.html), [ESP32-S3R8 at LCSC](https://www.lcsc.com/product-detail/C2913194.html)
 - LCSC listings: [MAX17048](https://www.lcsc.com/product-detail/C2682616.html), [CW2015](https://www.lcsc.com/product-detail/C881838.html), [LTR-303ALS-01](https://www.lcsc.com/product-detail/C364577.html), [DRV2605L](https://www.lcsc.com/product-detail/C527464.html), [QMC5883P](https://www.lcsc.com/product-detail/C2847467.html), [LIS2MDL](https://lcsc.com/product-detail/3D-Magnetic-Sensors_STMicroelectronics-LIS2MDLTR_C919695.html)
 - TPS63802, TPS62840, BQ25180, MAX17048, TPS22916, USBLC6-2: check the current datasheets on ti.com / analog.com / st.com before choosing; the figures above are typical values from memory of those datasheets and should be confirmed.
