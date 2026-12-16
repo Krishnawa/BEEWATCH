@@ -1,7 +1,8 @@
 # BEEWATCH MK3 – design notes (power section)
 
 These notes collect what we learned from the MK2 power section, so the MK3
-schematic starts from a better place. MK2 is not changed by this file.
+schematic starts from a better place, plus the new features planned for MK3
+(section 6). MK2 is not changed by this file.
 
 What was reviewed:
 
@@ -324,9 +325,297 @@ Copy this into the MK3 schematic review.
 - [ ] Bulk caps in 0603 or larger
 - [ ] After the first MK3 boards: measure deep-sleep current and update `06-POWER-AND-DEEP-SLEEP.md`
 
+## 6. New features for MK3
+
+You asked for: a battery fuel gauge, a crown dial (if it is easy), a light
+sensor, a haptic driver, wireless charging, a magnetometer, and a brighter,
+better display. The rule for every pick: **very small footprint and budget
+friendly**, and every part must be one JLCPCB/LCSC can assemble.
+
+The reference design is
+[PasseRapport/Dive_Computer V2](https://github.com/PasseRapport/Dive_Computer/tree/main/V2).
+It runs on an nRF52833 rather than an ESP32, but the peripherals carry over.
+It uses a TMAG3001 Hall sensor for its encoder, a VEML6035 light sensor, a
+LIS2MDL magnetometer, a DRV2624 haptic driver with a Vybronics 4 × 10 mm LRA,
+a BQ51052B Qi receiver with a Würth Ø15 mm coil, and a JDI LPM013M091A 1.34"
+reflective colour LCD. Where that part is expensive, hard to solder or out of
+stock, a cheaper or smaller part is picked below.
+
+Prices are LCSC "from" prices seen in December 2026, rounded. They move, and
+stock changes week to week, so check them again on the day you order.
+
+### 6.1 Summary of picks
+
+| Feature | Pick | Package | Price (approx.) | Pins on ESP32 | Instead of (in Dive_Computer V2) |
+|---|---|---|---|---|---|
+| Fuel gauge | **MAX17048G+T10** | DFN-8, 2 × 2 mm | $1.15 | I2C + 1 optional alert | – |
+| Crown dial | **TMAG5273A1** Hall sensor + small magnet on the stem | SOT-23-6 | ~$1 + magnet | I2C + 1 interrupt | TMAG3001 (smaller WCSP, harder to place by hand) |
+| Light sensor | **LTR-303ALS-01** | DFN-6, 2 × 2 mm | $0.30 | I2C + 1 optional interrupt | VEML6035 |
+| Haptics | **DRV2605L** + coin LRA or ERM motor | VSSOP-10, 3 × 3 mm | $0.80 + motor $0.5–2 | I2C + 1 enable | DRV2624 (WCSP) |
+| Wireless charging | **BQ51050B** Qi receiver/charger + Würth **760308101219** Ø15 mm coil | VQFN-20 4.5 × 3.5 mm (or DSBGA 3 × 1.9 mm) | ~$4–5 + coil | 1–2 (charge status, optional enable) | BQ51052B (4.35 V version) |
+| Magnetometer | **QMC5883P** | LGA-16, 3 × 3 mm | $0.90 | I2C only | LIS2MDL ($3+, out of stock at LCSC) |
+| Display | **1.43" round AMOLED, 466 × 466, CO5300 driver, QSPI** | FPC, 24 pins | ~$10–20 bare panel | 8–9 (QSPI + reset + enable + TE) | JDI LPM013M091A |
+
+All the sensors share the **one I2C bus** MK2 already has (GPIO3/GPIO4).
+Their addresses do not clash, but check each one against the final list.
+
+### 6.2 Battery fuel gauge: MAX17048
+
+- **What it does**: tells you the battery percentage directly, using a model
+  of a Li-ion cell (ModelGauge). It needs no sense resistor and no
+  calibration, and talks over I2C.
+- **Why this one**: 2 × 2 mm, about $1, about 23 µA when running and about
+  3 µA in its automatic hibernate. There is a ready ESP-IDF component
+  (`espp/max1704x`) and Arduino libraries for it.
+- **Cheaper option**: Cellwise **CW2015** ($0.42, TDFN 2 × 3 mm). It works,
+  but its English documentation is thin and it wants a battery profile
+  loaded. Use it only if the $0.70 difference matters.
+- **Wiring**: CELL and VDD go to the battery (before any switch), plus I2C.
+  ALRT is an open-drain low-battery alert and is optional.
+- **What it replaces**: the R44/R45/Q9 divider and the GPIO14/GPIO36 pins
+  (section 2.4). That fixes the leak and frees two GPIOs.
+
+### 6.3 Crown dial: TMAG5273 + magnet (yes, it is reasonably easy)
+
+How it works: a small **diametrically magnetised** NdFeB disc magnet
+(e.g. Ø3 × 1 mm) is glued to the inner end of the crown stem. A 3-axis Hall
+sensor on the PCB edge sees the field turn as the crown turns, and its
+built-in angle calculator (CORDIC) gives the angle over I2C. Firmware turns
+angle changes into "scroll up / down".
+
+- **Why this way**: there are no wires through the case, so the case stays
+  sealed. The crown is just a shaft in an O-ring. There are no contacts to
+  wear out, and the electronics are a single chip.
+- **TMAG5273**: SOT-23-6 (2.9 × 2.8 mm), about $1. It uses about 1 µA in
+  "wake-up and sleep" mode, where it watches for a change in field and pulls
+  its INT pin low. That pin can wake the ESP32 from deep sleep, so turning
+  the crown wakes the watch.
+- **Smaller option**: TMAG3001, used in the reference design, comes in a tiny
+  WCSP. It is fine for JLC assembly but impossible to rework by hand.
+- **Crown press**: pushing the stem moves the magnet closer, and the sensor
+  sees a stronger field. Firmware can treat a jump in field strength as a
+  "click", so no extra switch is needed. If that feels unreliable, put a
+  small side-actuated tact switch behind the stem.
+- **What makes it "medium" and not "easy"** is the mechanics, not the
+  electronics. A 3D-printed case needs a brass or steel tube (or a
+  printed boss) for the stem, an O-ring groove, and a stop so the stem cannot
+  pull out. Prototype the crown on a test print first.
+- **Watch out**: the crown magnet disturbs the magnetometer (6.7). Put them on
+  opposite sides of the board.
+
+### 6.4 Light sensor: LTR-303ALS-01
+
+- Lets the firmware set the display brightness automatically. With an AMOLED
+  this saves real power outdoors versus indoors.
+- 2 × 2 mm, about $0.30, I2C, with an optional interrupt pin. It sits in
+  standby between readings; read it once every few seconds while the screen
+  is on and never in deep sleep.
+- **LTR-329ALS-01** is the same sensor without the interrupt pin, if you need
+  one fewer GPIO.
+- **Enclosure**: it needs a window. Either place it under the cover glass
+  just outside the display's active area, with a small black-printed or
+  painted gap around it so the screen's own light does not reach it, or put a
+  small clear light pipe through the bezel. Under a dark-tinted window the
+  reading drops a lot. The VEML6035 (reference design) is made for that,
+  so switch to it if the window ends up dark.
+
+### 6.5 Haptic driver: DRV2605L + small motor
+
+- **DRV2605L** (VSSOP-10, about $0.80) drives either an **LRA** (sharp, crisp
+  "taps", like a phone) or an **ERM** coin motor (cheaper, softer buzz). It has
+  more than 100 built-in effects, so firmware just says "play effect 47" over
+  I2C. It also brakes the motor, so taps feel short and clean.
+- **Motor**:
+  - LRA: an 8–10 mm coin LRA or the Vybronics VLV041035L (4 × 10 mm bar)
+    from the reference design, about $1–2.
+  - ERM: an 8 × 2.7 mm coin ERM motor, about $0.30–0.50.
+- **Power**: the DRV2605L runs straight from the battery (2.0–5.2 V). The
+  motor takes roughly 60–90 mA, but only while it buzzes. Hold EN low the
+  rest of the time.
+- **Even cheaper**: one N-MOSFET + diode + ERM motor, the same circuit as the
+  MK2 buzzer driver (Q1, D4). That gives on/off and PWM strength but no crisp
+  LRA effects. Since you asked for a haptic driver, the DRV2605L is the pick.
+- **Enclosure**: the motor needs a flat pocket (coin) or slot (bar), stuck
+  down with its adhesive pad to the case or the battery, not the PCB, so the
+  case vibrates. Keep it away from the magnetometer and the GNSS antenna.
+- The buzzer could go to save space, since haptics cover alerts. Keep it if
+  you want audible alarms.
+
+### 6.6 Wireless charging: Qi with BQ51050B, or pogo pins on a budget
+
+**Qi option (what you asked for):**
+
+- **BQ51050B**: a Qi receiver **and** a 4.2 V Li-ion charger in one chip
+  (about $4–5). The reference uses the BQ51052B, which is the 4.35 V
+  version. Use the BQ51050B for a standard 4.2 V cell.
+- **Coil**: Würth **760308101219**, Ø15 × 0.6 mm, 11.8 µH, the same coil as the
+  reference. It comes with ferrite backing, which shields the battery and PCB
+  from the field.
+- **Parts count**: about 10–12 small passives (two resonant caps, the
+  communication caps, and so on), copied from the datasheet's typical circuit.
+- **USB still works**: the chip has an **AD** input for a wired adapter. Feed
+  USB VBUS into it (with the small P-MOSFET its AD-EN pin drives) and this one
+  chip charges from either Qi or USB. In that case **drop the MCP73832**, and
+  forget the BQ25180 idea from section 4.3: two chargers on one cell is
+  messy.
+- **Status**: the CHG pin (open-drain, low while charging) goes to one GPIO.
+  The fuel gauge already gives you the percentage.
+- **Enclosure**: this has the biggest effect on the case.
+  - The coil goes flat on the inside of the **caseback**, centred.
+  - The caseback must be **plastic, not metal**, and thin. Keep the coil
+    within about 3 mm of the charger surface.
+  - The coil, its ferrite and the battery stack up, so expect the watch to
+    get about 0.6–1 mm thicker.
+  - A cheap 5 W Qi pad works, but alignment matters with a 15 mm coil. A
+    printed cradle or a small magnet ring helps.
+  - Charging is slower and warmer than USB, so expect around 150–300 mA.
+
+**Budget option (cheapest, smallest):** two **magnetic pogo pins** on the
+caseback, plus a matching magnetic USB cable. It costs about $1–2, adds no
+chip, and is how most cheap smartwatches do it. You lose "drop it on any Qi
+pad", and the contacts need to be gold-plated and sealed with glue or an
+O-ring.
+
+My suggestion: do the Qi circuit on MK3 since you want it, but **leave a
+footprint for pogo pins too**. If Qi alignment or heat is a problem in the
+case, you can still charge.
+
+### 6.7 Magnetometer (compass): QMC5883P
+
+- 3 × 3 mm LGA, about $0.90, I2C only. It is widely used, and Arduino and
+  ESP-IDF drivers exist. **It showed out of stock at LCSC when checked**, so
+  have a backup ready:
+  - **MMC5603NJ** (Memsic, tiny 0.8 mm WLCSP, about $1)
+  - **LIS2MDL** (2 × 2 mm, used in the reference design, but $3+ and also out
+    of stock at LCSC)
+- **Placement matters more than the part**. Keep it as far as possible from:
+  - the crown magnet (6.3)
+  - the haptic motor and the buzzer (both contain magnets)
+  - the Qi coil and its ferrite
+  - battery and charger current paths, and the buck inductors
+- Fixed offsets from parts that do not move can be calibrated out with the
+  usual "draw a figure 8" routine. The crown magnet **moves** when turned, so
+  put it on the opposite side of the board.
+- Use the accelerometer for tilt compensation. If you replace the MPU-6050
+  (section 4.5), an IMU + this magnetometer gives a good compass.
+
+### 6.8 Brighter, better display: 1.43" round AMOLED (CO5300, QSPI)
+
+Today: GC9A01 1.28" IPS LCD, 240 × 240, SPI, with an LED backlight that is the
+biggest power user (25–45 mA while on, per the firmware docs).
+
+**Pick: 1.43" round AMOLED, 466 × 466, CO5300 driver, QSPI.** The same kind of
+panel is on Waveshare's ESP32-S3-Touch-AMOLED-1.43 board, so the ESP32-S3
+pairing is proven, and LVGL drivers exist.
+
+- **Brightness**: about 450–500 cd/m² typ. (panel datasheet, without cover
+  glass; Waveshare quotes 350 cd/m²). Contrast is far higher than the LCD
+  because black pixels are switched off, so it reads much better outdoors.
+- **Power**: AMOLED power depends on what is lit. A full white screen is
+  roughly 17 mA. A typical watch face (black background, white/coloured hands)
+  is a few mA. So it is usually **less** than the MK2 backlight, and also
+  brighter. Use dark watch faces.
+- **Sleep**: it can go into "deep standby" (about 2 µA), or switch off its
+  enable pin in deep sleep.
+- **Supplies**: the panels sold as modules have the AMOLED power IC on the
+  FPC. They need:
+  - VCI 3.3 V
+  - IOVCC 1.8–3.3 V (use 3.3 V)
+  - a VBAT pin (battery) for the on-FPC power IC
+  - an enable pin
+  
+  Check the exact panel's datasheet: some bare panels need an external
+  ELVDD/ELVSS power chip.
+- **Touch** comes on many of these FPCs (FT3168 / CHSC6417-class over I2C,
+  plus INT and RST). It is optional but almost free, and it pairs well with
+  the crown.
+- **Memory**: one full frame is 466 × 466 × 2 bytes ≈ 434 KB. That is more
+  than the internal RAM, so LVGL must use partial buffers in internal RAM
+  plus the 2 MB PSRAM in the ESP32-S3FH4R2. That works, but the quad PSRAM
+  limits full-screen animation speed. If smooth animation matters, consider
+  an ESP32-S3 with **octal PSRAM** (e.g. ESP32-S3R8 + external flash), at
+  the cost of GPIO33–37.
+- **Burn-in**: AMOLED can burn in with an always-on face. Shift the face by a
+  pixel or two every minute and dim the always-on mode.
+- **Size**: the panel outline is about 39 × 39 mm of glass on a ~45 mm
+  substrate. The MK2 1.28" LCD is ~32 mm across its active area. **The case
+  must grow** (about 46–48 mm diameter), and the bezel and display seat need
+  redesigning. If that is too big, 1.32" 466 × 466 round AMOLEDs also exist
+  (Waveshare has an ESP32-S3 board with one).
+- **Alternatives**:
+  - *Keep GC9A01*: cheapest (~$3), but it will not be noticeably brighter.
+  - *Reflective MIP LCD* (the reference uses JDI LPM013M091A, 1.34",
+    320 × 300): readable in full sun with the backlight off, and µW-level
+    power for always-on. It is dim indoors without its backlight, costly and
+    hard to buy new. Choose it only if battery life beats looks.
+
+### 6.9 ESP32-S3 pin budget
+
+The ESP32-S3FH4R2 has GPIO0–21 and GPIO33–48 free for the board.
+GPIO26–32 go to the in-package flash/PSRAM, and GPIO19/20 are USB.
+**Only GPIO0–21 can wake the chip from deep sleep**, so keep those for
+buttons, crown and interrupts, and move the display and other
+"awake-only" signals to the high GPIOs.
+
+| Function | MK2 pins | MK3 pins | Notes |
+|---|---|---|---|
+| I2C (IMU, mag, light, gauge, haptic, crown, touch) | 3, 4 | 3, 4 | One shared bus, 4.7 kΩ pull-ups, run at 400 kHz |
+| Buttons | 0, 1 | 0, 1 | Wake pins |
+| IMU interrupt | 13 | 13 | Wake pin |
+| Crown interrupt | – | e.g. 8 | Wake pin (open-drain, pull-up) |
+| Touch interrupt / reset | – | e.g. 9 / 47 | INT must be a wake pin |
+| Fuel gauge alert | – | e.g. 10 (optional) | Wake pin, so a low battery can wake the watch |
+| Charger CHG | 34 | 34 | Awake-only |
+| Haptic EN | – | 35 | Awake-only |
+| Light sensor interrupt | – | none, poll it | Saves a pin |
+| GNSS (EN, RST, PPS, TX, RX) | 5, 6, 7, 17, 18 | 5, 6, 7, 17, 18 | Unchanged |
+| Display | 8, 9, 10, 11, 12, 21 (6) | QSPI CS, CLK, D0–D3 + RST + EN + TE on 33, 36–42, 48 (9) | All awake-only, high GPIOs |
+| Buzzer | 2 | 2 (or drop) | |
+| Battery divider | 14, 36 | **freed** | Fuel gauge replaces it |
+| USB | 19, 20 | 19, 20 | |
+| 32 kHz crystal | 15, 16 | 15, 16 | |
+| UART0 console | 43, 44 | 43, 44 | Keep for debugging |
+
+Result: everything fits, with GPIO11, 12, 14 and 21 still spare. Leave GPIO45 and GPIO46 unused or lightly pulled down: they are strapping pins, and **GPIO45 high at boot switches VDD_SPI to 1.8 V**, which would stop the 3.3 V in-package flash.
+This is a draft. Confirm it in the MK3 schematic against the
+ESP32-S3 datasheet's strapping-pin and RTC-pin tables.
+
+### 6.10 What the new parts cost in battery
+
+| Part | While the watch is awake | In deep sleep |
+|---|---|---|
+| AMOLED | ~3–17 mA depending on content and brightness | ~2 µA (deep standby) or 0 (enable off) |
+| Fuel gauge MAX17048 | ~23 µA | ~3 µA (always on, it must keep tracking) |
+| Crown TMAG5273 | ~2.3 mA only while sampling fast; use ~1 µA wake mode | ~1 µA (watching for a turn) |
+| Light sensor LTR-303 | short readings every few seconds | standby |
+| Magnetometer | only while the compass page is open | suspend |
+| Haptics DRV2605L | 60–90 mA, only while buzzing | EN low, ~0 |
+| Qi receiver BQ51050B | powered by the charger's field | 0 |
+
+So the new features add **about 5–10 µA** to deep sleep. That is small next
+to the regulator fix in section 4.1, and the AMOLED should **reduce**
+screen-on current compared with the MK2 backlight.
+
+### 6.11 How the case changes (summary)
+
+- **Diameter grows** to fit the 1.43" AMOLED (about 46–48 mm), unless you
+  choose the 1.32" panel. A new bezel and display seat are needed.
+- **Crown**: side hole with a tube/bushing and an O-ring, aligned with the
+  Hall sensor on the PCB edge. The stem must be retained.
+- **Caseback**: plastic and thin over a centred Ø15 mm Qi coil, about
+  0.6–1 mm more height. Add pogo-pin holes if you keep that fallback.
+- **Light sensor window**: a small clear area in the cover glass print, or a
+  light pipe.
+- **Motor pocket**: glue the motor to the case or battery so the vibration
+  reaches the wrist.
+- **GNSS antenna** (section 2.2) still needs its clear area. A bigger display
+  makes this harder, so plan the antenna position first.
+- **Placement**: compass on the opposite side from the crown magnet, motor,
+  Qi coil and buck inductors.
+
 ---
 
-## 6. Sources
+## 7. Sources
 
 - ME6217 datasheet: `Datasheet/POWER/1912111437_MICRONE-...ME6217C33M5G_C427602.pdf` (100 µA typ. quiescent, 100 mV typ. / 180 mV max. dropout at 300 mA, 800 mA only with VIN ≥ VOUT + 1 V)
 - S-1206 datasheet: `Datasheet/POWER/S1206_E.pdf` (1 µA quiescent)
@@ -335,4 +624,9 @@ Copy this into the MK3 schematic review.
 - [ESP32-S3 schematic checklist (Espressif)](https://docs.espressif.com/projects/esp-hardware-design-guidelines/en/latest/esp32s3/schematic-checklist.html)
 - [RT9080 datasheet (Richtek)](https://www.richtek.com/assets/product_file/RT9080/DS9080-09.pdf) (2 µA quiescent, 600 mA, TSOT-23-5 pinout)
 - [DMP1045U product page (Digi-Key)](https://www.digikey.ca/en/products/detail/diodes-incorporated/DMP1045U-7/8545984) and the Diodes Inc. datasheet linked from it
+- [Dive_Computer V2 reference design](https://github.com/PasseRapport/Dive_Computer/tree/main/V2) (part choices and datasheets in `V2/Hardware/Datasheets`)
+- [1.43" AMOLED panel datasheet, CO5300 (Panox TR143R2404A)](https://www.panoxdisplay.com/uploadfile/datasheet/TR143R2404A.pdf) and [Waveshare ESP32-S3-Touch-AMOLED-1.43](https://www.waveshare.com/esp32-s3-touch-amoled-1.43.htm)
+- [TMAG5273 (TI)](https://www.ti.com/product/tmag5273): SOT-23-6, 1 µA wake-and-sleep, built-in angle calculation
+- [BQ51050B (Digi-Key)](https://www.digikey.com/en/products/detail/texas-instruments/BQ51050BYFPR/4341423): about $4–5
+- LCSC listings: [MAX17048](https://www.lcsc.com/product-detail/C2682616.html), [CW2015](https://www.lcsc.com/product-detail/C881838.html), [LTR-303ALS-01](https://www.lcsc.com/product-detail/C364577.html), [DRV2605L](https://www.lcsc.com/product-detail/C527464.html), [QMC5883P](https://www.lcsc.com/product-detail/C2847467.html), [LIS2MDL](https://lcsc.com/product-detail/3D-Magnetic-Sensors_STMicroelectronics-LIS2MDLTR_C919695.html)
 - TPS63802, TPS62840, BQ25180, MAX17048, TPS22916, USBLC6-2: check the current datasheets on ti.com / analog.com / st.com before choosing; the figures above are typical values from memory of those datasheets and should be confirmed.
