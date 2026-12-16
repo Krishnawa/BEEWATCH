@@ -27,6 +27,11 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -52,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.beewatch.app.Satellite
+import com.beewatch.app.SignalHistory
 import com.beewatch.app.WatchLink
 import kotlin.math.PI
 import kotlin.math.abs
@@ -106,6 +112,7 @@ fun SkyScreen() {
     val state by WatchLink.state.collectAsStateWithLifecycle()
     val connected = state == WatchLink.State.CONNECTED
     var live by remember { mutableStateOf(true) }
+    var highlight by remember { mutableStateOf<Int?>(null) }
 
     // Keep the watch's GPS on while this page is open (like the GPS page on the watch).
     DisposableEffect(connected, live) {
@@ -189,7 +196,11 @@ fun SkyScreen() {
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Gauge("SATELLITES", "${s?.satsUsed ?: 0}/${s?.satsInView ?: 0}", "used / seen", Modifier.fillMaxWidth(), good)
-                Gauge("ACCURACY", if (fix) "%.1f".format(s!!.hdop) else "--", "HDOP (lower = better)", Modifier.fillMaxWidth(), good)
+                Gauge(
+                    "ACCURACY (HDOP)", if (fix) "%.1f".format(s!!.hdop) else "--",
+                    if (fix) hdopRating(s!!.hdop).first + " - lower is better" else "lower is better",
+                    Modifier.fillMaxWidth(), if (fix) hdopRating(s!!.hdop).second else good,
+                )
             }
         }
         Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = if (fix) Color(0xFF0B2A17) else CardBg)) {
@@ -204,14 +215,24 @@ fun SkyScreen() {
             }
         }
 
-        // ---- signal strength per satellite
+        // ---- signal strength per satellite, now
         Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = CardBg)) {
             Column(Modifier.padding(14.dp)) {
-                Text("Signal strength", fontWeight = FontWeight.SemiBold)
-                Text("Bright bars = used for the position", color = Muted, fontSize = 12.sp)
-                SignalBars(sats.sortedWith(compareBy({ it.system }, { it.prn })), Modifier.fillMaxWidth().height(150.dp).padding(top = 10.dp))
+                Text("Signal strength now", fontWeight = FontWeight.SemiBold)
+                Text(
+                    "C/N0 in dB-Hz, strongest first. Filled dot = used for the position, ring = only tracked." +
+                        if (preview) "  (preview)" else "",
+                    color = Muted, fontSize = 12.sp,
+                )
+                SatelliteList(sats.sortedWith(compareByDescending<Satellite> { it.snr }.thenBy { it.system }.thenBy { it.number }))
             }
         }
+
+        // ---- signal strength over time (antenna comparison)
+        SignalTrendCard(highlight, { highlight = if (highlight == it) null else it }, connected)
+
+        // ---- how to read the numbers
+        ReadingGuide()
 
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(
@@ -294,38 +315,259 @@ private fun Compass(heading: Float, moving: Boolean, modifier: Modifier) {
     }
 }
 
+// ---------------------------------------------------------------- reading the numbers
+
+private val Fine = Color(0xFF86EFAC)
+
+/** Signal strength band (C/N0, dB-Hz): above 40 strong, 30-40 fine, 25-30 marginal, below 25 weak. */
+fun snrBand(dbHz: Int): Pair<String, Color> = when {
+    dbHz <= 0 -> "not heard" to Muted
+    dbHz > 40 -> "strong" to Good
+    dbHz >= 30 -> "fine" to Fine
+    dbHz >= 25 -> "marginal" to Honey
+    else -> "weak" to Bad
+}
+
+/** HDOP: under 1 excellent, 1-2 good, 2-5 moderate, above 5 poor. */
+fun hdopRating(h: Double): Pair<String, Color> = when {
+    h <= 0.0 -> "--" to Muted
+    h < 1.0 -> "excellent" to Good
+    h <= 2.0 -> "good" to Fine
+    h <= 5.0 -> "moderate" to Honey
+    else -> "poor" to Bad
+}
+
+private const val CN0_MAX = 55f
+
+private fun textPaint(size: Float, color: Int, align: android.graphics.Paint.Align = android.graphics.Paint.Align.LEFT) =
+    android.graphics.Paint().apply {
+        this.color = color; textSize = size; textAlign = align; isAntiAlias = true
+    }
+
+/** One row per satellite: "GPS 7", raw ID if different, a bar to 55 dB-Hz, the value. */
 @Composable
-private fun SignalBars(sats: List<Satellite>, modifier: Modifier) {
-    Canvas(modifier) {
-        if (sats.isEmpty()) return@Canvas
-        val n = sats.size
-        val gap = 4f
-        val w = (size.width - gap * (n - 1)) / n
-        val labelH = 16f
-        for (i in sats.indices) {
-            val s = sats[i]
-            val h = (s.snr.coerceIn(0, 50) / 50f) * (size.height - labelH)
-            val x = i * (w + gap)
-            val c = SYSTEM_COLORS.getOrElse(s.system) { Muted }
-            drawRoundRect(
-                c.copy(alpha = if (s.used) 1f else 0.3f),
-                topLeft = Offset(x, size.height - labelH - h),
-                size = Size(w, max(h, 2f)),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(4f, 4f),
-            )
-        }
-        val paint = android.graphics.Paint().apply {
-            color = android.graphics.Color.GRAY
-            textSize = 20f
-            textAlign = android.graphics.Paint.Align.CENTER
-            isAntiAlias = true
-        }
-        if (w > 14f) {
-            for (i in sats.indices) {
-                drawContext.canvas.nativeCanvas.drawText(
-                    sats[i].prn.toString(), i * (w + gap) + w / 2, size.height - 2f, paint,
+private fun SatelliteList(sats: List<Satellite>) {
+    Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (sats.isEmpty()) Text("No satellites yet", color = Muted, fontSize = 13.sp)
+        for (s in sats) {
+            val col = SYSTEM_COLORS.getOrElse(s.system) { Muted }
+            val (band, bandCol) = snrBand(s.snr)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(10.dp).then(
+                        if (s.used) Modifier.background(col, RoundedCornerShape(50))
+                        else Modifier.border(1.5.dp, col, RoundedCornerShape(50)),
+                    ),
                 )
+                Text(" ${s.label}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(100.dp))
+                Text(s.rawIdNote, fontSize = 10.sp, color = Muted, modifier = Modifier.width(44.dp))
+                Box(Modifier.weight(1f).height(10.dp).background(Color(0xFF262A35), RoundedCornerShape(5.dp))) {
+                    val f = (s.snr.coerceIn(0, CN0_MAX.toInt()) / CN0_MAX)
+                    if (f > 0f) {
+                        Box(
+                            Modifier.fillMaxWidth(f).height(10.dp)
+                                .background(col.copy(alpha = if (s.used) 1f else 0.45f), RoundedCornerShape(5.dp)),
+                        )
+                    }
+                }
+                Column(Modifier.width(74.dp), horizontalAlignment = Alignment.End) {
+                    Text(
+                        if (s.snr > 0) "${s.snr} dB-Hz" else "--", fontSize = 12.sp,
+                        fontFamily = FontFamily.Monospace, color = bandCol,
+                    )
+                    Text(band, fontSize = 9.sp, color = bandCol.copy(alpha = 0.8f))
+                }
             }
+        }
+    }
+}
+
+/** C/N0 of every satellite over time, plus the average of the 4 strongest (white line). */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SignalTrendCard(highlight: Int?, onPick: (Int) -> Unit, connected: Boolean) {
+    val samples by SignalHistory.samples.collectAsStateWithLifecycle()
+    var windowMin by remember { mutableStateOf(5) }
+    val now = samples.lastOrNull()?.t ?: System.currentTimeMillis()
+    val from = now - windowMin * 60_000L
+    val inWin = samples.filter { it.t >= from }
+    val last = samples.lastOrNull()
+    val winTop4 = inWin.filter { it.top4 > 0f }.map { it.top4 }.let { if (it.isEmpty()) 0.0 else it.average() }
+
+    Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = CardBg)) {
+        Column(Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Signal over time", fontWeight = FontWeight.SemiBold)
+                    Text("For comparing antennas: same place, same time window", color = Muted, fontSize = 12.sp)
+                }
+                TextButton(onClick = { SignalHistory.clear() }, enabled = samples.isNotEmpty()) { Text("Clear") }
+            }
+            if (last != null) {
+                Text(
+                    "Strongest 4 now: %.1f dB-Hz   ·   %d-min average: %.1f dB-Hz".format(last.top4, windowMin, winTop4),
+                    fontSize = 13.sp, fontFamily = FontFamily.Monospace, color = snrBand(last.top4.toInt()).second,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+                Text("${last.heard} heard, ${last.used} used", color = Muted, fontSize = 12.sp)
+            }
+
+            Canvas(Modifier.fillMaxWidth().height(230.dp).padding(top = 8.dp)) {
+                val left = 58f
+                val bottom = 30f
+                val w = size.width - left - 8f
+                val h = size.height - bottom - 6f
+                val top = 6f
+                fun y(v: Float) = top + (1f - v.coerceIn(0f, CN0_MAX) / CN0_MAX) * h
+                fun x(t: Long) = left + w * ((t - from).toFloat() / (windowMin * 60_000f))
+
+                // quality bands
+                drawRect(Good.copy(alpha = 0.10f), Offset(left, y(CN0_MAX)), Size(w, y(40f) - y(CN0_MAX)))
+                drawRect(Fine.copy(alpha = 0.05f), Offset(left, y(40f)), Size(w, y(30f) - y(40f)))
+                drawRect(Bad.copy(alpha = 0.08f), Offset(left, y(25f)), Size(w, y(0f) - y(25f)))
+                // grid + y labels
+                val lab = textPaint(20f, android.graphics.Color.GRAY, android.graphics.Paint.Align.RIGHT)
+                for (v in 0..50 step 10) {
+                    drawLine(Color(0x22FFFFFF), Offset(left, y(v.toFloat())), Offset(left + w, y(v.toFloat())), 1f)
+                    drawContext.canvas.nativeCanvas.drawText("$v", left - 8f, y(v.toFloat()) + 7f, lab)
+                }
+                for (v in listOf(25f, 30f, 40f)) {
+                    drawLine(
+                        snrBand(v.toInt() + 1).second.copy(alpha = 0.5f), Offset(left, y(v)), Offset(left + w, y(v)), 1.2f,
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)),
+                    )
+                }
+                drawContext.canvas.nativeCanvas.save()
+                drawContext.canvas.nativeCanvas.rotate(-90f, 14f, top + h / 2)
+                drawContext.canvas.nativeCanvas.drawText(
+                    "dB-Hz", 14f, top + h / 2 + 6f, textPaint(19f, android.graphics.Color.GRAY, android.graphics.Paint.Align.CENTER),
+                )
+                drawContext.canvas.nativeCanvas.restore()
+                // x labels
+                val xl = textPaint(19f, android.graphics.Color.GRAY, android.graphics.Paint.Align.CENTER)
+                drawContext.canvas.nativeCanvas.drawText("-$windowMin min", left + 30f, size.height - 4f, xl)
+                drawContext.canvas.nativeCanvas.drawText(
+                    if (windowMin % 2 == 0) "-${windowMin / 2} min" else "-%.1f min".format(windowMin / 2f),
+                    left + w / 2, size.height - 4f, xl,
+                )
+                drawContext.canvas.nativeCanvas.drawText("now", left + w - 20f, size.height - 4f, xl)
+
+                if (inWin.size < 2) {
+                    drawContext.canvas.nativeCanvas.drawText(
+                        if (connected) "Collecting... keep this page open" else "Connect the watch to record signals",
+                        left + w / 2, top + h / 2, textPaint(24f, android.graphics.Color.LTGRAY, android.graphics.Paint.Align.CENTER),
+                    )
+                    return@Canvas
+                }
+
+                fun line(values: (SignalHistory.Sample) -> Float?, col: Color, width: Float) {
+                    val p = Path()
+                    var prevT = Long.MIN_VALUE
+                    var open = false
+                    for (smp in inWin) {
+                        val v = values(smp)
+                        if (v == null || v <= 0f) { open = false; continue }
+                        if (open && smp.t - prevT > 15_000L) open = false   // gap in the data
+                        if (open) p.lineTo(x(smp.t), y(v)) else p.moveTo(x(smp.t), y(v))
+                        open = true
+                        prevT = smp.t
+                    }
+                    drawPath(p, col, style = Stroke(width, cap = StrokeCap.Round))
+                }
+
+                val keys = inWin.flatMap { it.snr.keys }.toSet()
+                for (k in keys) {
+                    if (k == highlight) continue
+                    val c = SYSTEM_COLORS.getOrElse(k shr 8) { Muted }
+                    line({ it.snr[k]?.toFloat() }, c.copy(alpha = if (highlight == null) 0.55f else 0.12f), 2f)
+                }
+                if (highlight != null && highlight in keys) {
+                    line({ it.snr[highlight]?.toFloat() }, SYSTEM_COLORS.getOrElse(highlight shr 8) { Muted }, 4f)
+                }
+                line({ it.top4 }, Color.White.copy(alpha = if (highlight == null) 1f else 0.5f), 3.5f)
+            }
+
+            // key: white line + one chip per satellite heard in this window (tap to pick it out)
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+                Box(Modifier.width(18.dp).height(3.dp).background(Color.White))
+                Text("  average of the 4 strongest", fontSize = 11.sp, color = Muted)
+                Spacer(Modifier.width(12.dp))
+                Satellite.SYSTEMS.forEachIndexed { i, name ->
+                    if (inWin.any { smp -> smp.snr.keys.any { it shr 8 == i } }) {
+                        Box(Modifier.size(8.dp).background(SYSTEM_COLORS[i], RoundedCornerShape(50)))
+                        Text(" $name  ", fontSize = 10.sp, color = Muted)
+                    }
+                }
+            }
+            val lastSnr = inWin.last().snr
+            val chipKeys = inWin.flatMap { it.snr.keys }.toSet().sortedByDescending { lastSnr[it] ?: 0 }
+            if (chipKeys.isNotEmpty()) {
+                Text("Tap a satellite to highlight it:", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (k in chipKeys) {
+                        val sat = SignalHistory.seen[k] ?: continue
+                        val col = SYSTEM_COLORS.getOrElse(sat.system) { Muted }
+                        val v = lastSnr[k]
+                        Text(
+                            "${sat.label}  ${v ?: "--"}",
+                            fontSize = 11.sp, fontFamily = FontFamily.Monospace,
+                            color = if (highlight == k) Color.Black else col,
+                            modifier = Modifier
+                                .background(if (highlight == k) col else Color(0xFF1F2330), RoundedCornerShape(8.dp))
+                                .clickable { onPick(k) }
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+                for (m in listOf(2, 5, 10, 30)) {
+                    FilterChip(
+                        selected = windowMin == m, onClick = { windowMin = m },
+                        label = { Text("$m min") },
+                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Honey, selectedLabelColor = Color.Black),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** The legend for the numbers on this page. */
+@Composable
+private fun ReadingGuide() {
+    @Composable
+    fun line(col: Color, range: String, meaning: String) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 2.dp)) {
+            Box(Modifier.size(10.dp).background(col, RoundedCornerShape(3.dp)))
+            Text("  $range", fontFamily = FontFamily.Monospace, fontSize = 13.sp, modifier = Modifier.width(150.dp))
+            Text(meaning, fontSize = 13.sp, color = col)
+        }
+    }
+    Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = CardBg)) {
+        Column(Modifier.padding(14.dp).fillMaxWidth()) {
+            Text("How to read the numbers", fontWeight = FontWeight.SemiBold)
+            Text(
+                "Signal strength (C/N0, dB-Hz): higher is better",
+                color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
+            )
+            line(Good, "above 40", "strong")
+            line(Fine, "30 to 40", "fine")
+            line(Honey, "25 to 30", "marginal")
+            line(Bad, "below 25", "weak")
+            Text(
+                "Accuracy (HDOP): lower is better",
+                color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp, bottom = 2.dp),
+            )
+            line(Good, "under 1", "excellent")
+            line(Fine, "1 to 2", "good")
+            line(Honey, "2 to 5", "moderate")
+            line(Bad, "above 5", "poor")
+            Text(
+                "Satellite names: the number after the name is the satellite's own number in its system " +
+                    "(GLONASS slot, QZSS 1-10, SBAS PRN). When the GPS module sends a different ID, it is shown in grey next to it.",
+                color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 10.dp),
+            )
         }
     }
 }
@@ -448,10 +690,10 @@ private fun DrawScope.drawGlobe(
         drawCircle(Color.White.copy(alpha = a * 0.9f), 1.8f, pl.at)
         if (!pl.hidden) {
             drawContext.canvas.nativeCanvas.drawText(
-                pl.s.prn.toString(), pl.at.x, pl.at.y - 12f,
+                pl.s.label, pl.at.x, pl.at.y - 12f,
                 android.graphics.Paint().apply {
                     color = android.graphics.Color.argb((a * 200).toInt(), 230, 230, 230)
-                    textSize = 22f
+                    textSize = 19f
                     textAlign = android.graphics.Paint.Align.CENTER
                     isAntiAlias = true
                 },

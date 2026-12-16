@@ -345,7 +345,7 @@ object WatchLink {
     private fun handleNotify(uuid: java.util.UUID, value: ByteArray) {
         when (uuid) {
             Protocol.STATUS -> WatchStatus.parse(String(value))?.let { _status.value = it }
-            Protocol.SKY -> _sky.value = Satellite.parseList(value)
+            Protocol.SKY -> Satellite.parseList(value).also { _sky.value = it; SignalHistory.add(it) }
             Protocol.CONFIG -> WatchConfig.parse(String(value))?.let { _config.value = it }
             Protocol.POWER -> handlePower(value)
             Protocol.LOG -> when (val p = LogPacket.parse(value)) {

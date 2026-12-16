@@ -164,6 +164,34 @@ data class Satellite(
 ) {
     val systemName get() = SYSTEMS.getOrElse(system) { "?" }
 
+    /**
+     * The satellite's own number within its system. The watch passes on the ID from the
+     * GPS module's GSV sentences (RYS8830 / Sony CXD5605: NMEA 4.10, one talker per system,
+     * GP GPS + SBAS, GL GLONASS, GA Galileo, BD BeiDou, GQ QZSS). NMEA shifts some ranges:
+     *   GPS 1-32 as is            SBAS 33-64 = PRN 120-151 (ID + 87)
+     *   GLONASS 65-96 = slot 1-32 Galileo 1-36 as is
+     *   BeiDou 1-63 as is (older firmware 201-263 = ID - 200)
+     *   QZSS 1-10 as is (NMEA 4.11) or 193-202 = QZSS 1-10 (ID - 192)
+     * The ID the module sent stays in [prn] and is shown next to the label when it differs.
+     */
+    val number
+        get() = when (system) {
+            1 -> if (prn in 65..96) prn - 64 else prn
+            3 -> if (prn in 201..263) prn - 200 else prn
+            4 -> if (prn in 193..202) prn - 192 else prn
+            5 -> if (prn in 33..64) prn + 87 else prn
+            else -> prn
+        }
+
+    /** "GPS 7", "GLONASS 4", "QZSS 2", "SBAS 127" */
+    val label get() = "$systemName $number"
+
+    /** The raw ID from the module when it is not the same as [number], e.g. "ID 68". */
+    val rawIdNote get() = if (number != prn) "ID $prn" else ""
+
+    /** Unique per satellite across systems (GPS 7 and Galileo 7 differ). */
+    val key get() = (system shl 8) or prn
+
     companion object {
         val SYSTEMS = listOf("GPS", "GLONASS", "Galileo", "BeiDou", "QZSS", "SBAS")
 
@@ -173,9 +201,13 @@ data class Satellite(
             val n = minOf(d[0].toInt() and 0xFF, (d.size - 1) / 7)
             return List(n) { i ->
                 val o = 1 + i * 7
+                val sys = d[o].toInt() and 0xFF
+                val prn = d[o + 1].toInt() and 0xFF
                 Satellite(
-                    system = d[o].toInt() and 0xFF,
-                    prn = d[o + 1].toInt() and 0xFF,
+                    // NMEA 4.10 lets a module report QZSS as GP 193-202; the watch firmware
+                    // only catches that for "GN", so fix it up here.
+                    system = if (sys == 0 && prn in 193..202) 4 else sys,
+                    prn = prn,
                     elevation = d[o + 2].toInt(),
                     azimuth = (d[o + 3].toInt() and 0xFF) or ((d[o + 4].toInt() and 0xFF) shl 8),
                     snr = d[o + 5].toInt() and 0xFF,
