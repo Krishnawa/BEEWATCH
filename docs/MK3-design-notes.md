@@ -303,6 +303,81 @@ MK3 options:
   TPS62840) short, with their input caps right at the pins, and away from both
   antennas.
 
+### 4.7 GNSS RTC clock input (RTC_CLK_IN) and GNSS sleep
+
+**Question:** does the RYS8830 need an external 32.768 kHz clock on
+RTC_CLK_IN for deep sleep?
+
+**Answer: no, it is optional, and MK2 wires it correctly.**
+
+- The RYS8830 datasheet says pin 13 RTC_CLK_IN is a "32.768 kHz clock input"
+  and **"must be connected to GND, if not used"**. MK2 ties it to GND through
+  R30 (0 Ω), which is what the datasheet asks for.
+- The Sony CXD5605 chip inside the module has its own **RC oscillator** for its
+  RTC. The external clock is marked "(Optional)" in Sony's datasheet.
+- What the external clock adds, from Sony's datasheet (chip-level figures):
+  - **Accurate time while the GNSS sleeps.** The RC oscillator is calibrated
+    only while the GNSS runs, and it drifts with temperature during sleep.
+  - **Lower sleep current**:
+
+    | Sleep state | With external clock | Without |
+    |---|---|---|
+    | Sleep 0 | 20 µA | 50 µA |
+    | Sleep 1 / 2 | 10 µA | 40 µA |
+
+  - The input must be 32.768 kHz within ±300 ppm, with any duty cycle from
+    5–95 %. It is a 1.8 V logic input (VIH ≥ 0.7 × VDD), so **do not drive it
+    with 3.3 V**.
+- **No backup-supply pin**: the RYS8830 has no separate V_BCKP pin. Its only
+  supply is VDD. The module "remembers" things in one of two ways:
+  1. It stays powered in a **Sleep** state. Backup RAM and the RTC keep
+     running, so a real hot start follows.
+  2. It saves its backup data to its own flash with **@BUP** before power is
+     cut.
+
+**What MK2 firmware does today** (`firmware_full/components/gnss/gnss.c`):
+
+- Before sleep it sends `@GSTP` and `@BUP`, then cuts the GNSS power.
+- On the next start it sends `@GTIM` with the time from the ESP32's
+  crystal-based clock, `@GPOS` with the last position, then `@GSR` (hot
+  start).
+
+The software guide says a hot start needs position, current time and the
+saved data, and the ESP32 supplies the time. **So with the power-cut
+approach the GNSS needs no RTC clock at all**, and it costs 0 µA between
+fixes. This is the right default for a watch that fixes every few minutes or
+less often.
+
+**When an external clock would help**: only if MK3 keeps the GNSS powered in
+Sleep 1/2 between frequent fixes (e.g. hiking track logging every 10–60 s),
+instead of cutting power. Then the external clock cuts the module's sleep
+current about four-fold and keeps its time accurate.
+
+**MK3 recommendation:**
+
+1. Keep the power-cut + `@BUP` + `@GTIM`/`@GPOS` approach as the default. It
+   needs no extra parts.
+2. Add an **optional footprint** for a tiny 1.8 V, 32.768 kHz CMOS
+   oscillator, powered from the GNSS 1.8 V rail, with its output to
+   RTC_CLK_IN.
+   - Example: SiTime **SiT1532**, 1.5 × 0.8 mm, 900 nA, runs from 1.5–3.63 V,
+     ±75–100 ppm, about $1. Any 1.8 V CMOS 32.768 kHz oscillator in
+     2.0 × 1.6 mm also works and is often cheaper at LCSC.
+   - Keep the existing 0 Ω to GND as the other option. Fit **either** the
+     oscillator **or** the 0 Ω, never both.
+3. **Do not** try to share the ESP32-S3's 32 kHz crystal:
+   - A crystal cannot drive two chips.
+   - The ESP32's clock-out pins stop in deep sleep.
+   - They are 3.3 V signals.
+4. If you use the "keep it in Sleep" mode, check every current on the GNSS
+   rails during sleep:
+   - The 0.92 V LTC3549 buck draws about 50 µA in Burst Mode, which would
+     dwarf the module's own sleep current. Either switch its RUN pin off in
+     sleep (if the module tolerates LDO_IN dropping in Sleep 1/2), or use a
+     lower-quiescent buck such as a TPS62840 set to 0.9 V.
+   - Use the PPS level-shifter fix from section 2.3, otherwise the PPS
+     pull-up leak is still there.
+
 ---
 
 ## 5. MK3 power checklist
@@ -323,6 +398,7 @@ Copy this into the MK3 schematic review.
 - [ ] USB: ESD array, VBUS TVS, 4.7–10 µF VBUS, VBUS sense to a GPIO
 - [ ] Load switch for the LCD (optional), lower-power IMU (optional)
 - [ ] Bulk caps in 0603 or larger
+- [ ] GNSS RTC_CLK_IN: 0 Ω to GND fitted, optional 1.8 V 32.768 kHz oscillator footprint (fit one, not both)
 - [ ] After the first MK3 boards: measure deep-sleep current and update `06-POWER-AND-DEEP-SLEEP.md`
 
 ## 6. New features for MK3
@@ -726,6 +802,8 @@ screen-on current compared with the MK2 backlight.
 - [1.43" AMOLED panel datasheet, CO5300 (Panox TR143R2404A)](https://www.panoxdisplay.com/uploadfile/datasheet/TR143R2404A.pdf) and [Waveshare ESP32-S3-Touch-AMOLED-1.43](https://www.waveshare.com/esp32-s3-touch-amoled-1.43.htm)
 - [TMAG5273 (TI)](https://www.ti.com/product/tmag5273): SOT-23-6, 1 µA wake-and-sleep, built-in angle calculation
 - [BQ51050B (Digi-Key)](https://www.digikey.com/en/products/detail/texas-instruments/BQ51050BYFPR/4341423): about $4–5
+- RYS8830 datasheet and software guide, CXD5605 datasheet: `Datasheet/RYS8830/` (RTC_CLK_IN optional, tie to GND if unused; ±300 ppm; sleep current with/without external clock; @SLP, @BUP, @GTIM)
+- [SiT1532 (SiTime)](https://www.sitime.com/products/32-khz-mpower-oscillators/32-khz-oscillators/sit1532)
 - [Bosch BMI270](https://www.bosch-sensortec.com/products/motion-sensors/imus/bmi270/), [BMI270 at LCSC](https://www.lcsc.com/product-detail/C2836813.html), [QMI8658A at LCSC](https://www.lcsc.com/product-detail/C3021082.html), [ESP32-S3R8 at LCSC](https://www.lcsc.com/product-detail/C2913194.html)
 - LCSC listings: [MAX17048](https://www.lcsc.com/product-detail/C2682616.html), [CW2015](https://www.lcsc.com/product-detail/C881838.html), [LTR-303ALS-01](https://www.lcsc.com/product-detail/C364577.html), [DRV2605L](https://www.lcsc.com/product-detail/C527464.html), [QMC5883P](https://www.lcsc.com/product-detail/C2847467.html), [LIS2MDL](https://lcsc.com/product-detail/3D-Magnetic-Sensors_STMicroelectronics-LIS2MDLTR_C919695.html)
 - TPS63802, TPS62840, BQ25180, MAX17048, TPS22916, USBLC6-2: check the current datasheets on ti.com / analog.com / st.com before choosing; the figures above are typical values from memory of those datasheets and should be confirmed.
