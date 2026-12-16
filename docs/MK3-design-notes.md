@@ -308,7 +308,7 @@ MK3 options:
 **Question:** does the RYS8830 need an external 32.768 kHz clock on
 RTC_CLK_IN for deep sleep?
 
-**Answer: no, it is optional, and MK2 wires it correctly.**
+**Answer: it is optional and MK2 wires it legally, but for MK3 fit one anyway (see the recommendation below).**
 
 - The RYS8830 datasheet says pin 13 RTC_CLK_IN is a "32.768 kHz clock input"
   and **"must be connected to GND, if not used"**. MK2 ties it to GND through
@@ -353,18 +353,28 @@ Sleep 1/2 between frequent fixes (e.g. hiking track logging every 10–60 s),
 instead of cutting power. Then the external clock cuts the module's sleep
 current about four-fold and keeps its time accurate.
 
-**MK3 recommendation:**
+**MK3 recommendation (updated): fit the 32.768 kHz oscillator by default.**
 
-1. Keep the power-cut + `@BUP` + `@GTIM`/`@GPOS` approach as the default. It
-   needs no extra parts.
-2. Add an **optional footprint** for a tiny 1.8 V, 32.768 kHz CMOS
-   oscillator, powered from the GNSS 1.8 V rail, with its output to
-   RTC_CLK_IN.
+Sony's datasheet says the internal RC oscillator is calibrated only while the
+GNSS runs, and **drifts with temperature during sleep**. A watch goes from
+wrist (~33 °C) to a cold table or a hot car, so any sleep-based GNSS mode
+would lose time. The part costs about $1 and under 1 µA, so fit it rather
+than leave it as an option.
+
+1. **Fit by default** a tiny 1.8 V, 32.768 kHz CMOS oscillator, powered from
+   the GNSS 1.8 V rail, with its output to RTC_CLK_IN.
    - Example: SiTime **SiT1532**, 1.5 × 0.8 mm, 900 nA, runs from 1.5–3.63 V,
-     ±75–100 ppm, about $1. Any 1.8 V CMOS 32.768 kHz oscillator in
-     2.0 × 1.6 mm also works and is often cheaper at LCSC.
-   - Keep the existing 0 Ω to GND as the other option. Fit **either** the
-     oscillator **or** the 0 Ω, never both.
+     ±75–100 ppm, well inside the ±300 ppm the input needs. Any 1.8 V CMOS
+     32.768 kHz oscillator in 2.0 × 1.6 mm also works and is often cheaper at
+     LCSC.
+   - Keep a **0 Ω to GND as a DNP fallback**. Fit **either** the oscillator
+     **or** the 0 Ω, never both.
+2. The firmware can then use either strategy:
+   - **Power-cut** (`@BUP` + `@GTIM`/`@GPOS`, as today): best for fixes minutes
+     or hours apart, 0 µA between fixes. The oscillator is off with the rail.
+   - **Sleep 1/2** (`@SLP`/`@WUP`): best for frequent track logging. The
+     module keeps an accurate RTC and backup RAM for a true hot start, at
+     about 10 µA (chip figure) instead of about 40 µA.
 3. **Do not** try to share the ESP32-S3's 32 kHz crystal:
    - A crystal cannot drive two chips.
    - The ESP32's clock-out pins stop in deep sleep.
@@ -398,7 +408,7 @@ Copy this into the MK3 schematic review.
 - [ ] USB: ESD array, VBUS TVS, 4.7–10 µF VBUS, VBUS sense to a GPIO
 - [ ] Load switch for the LCD (optional), lower-power IMU (optional)
 - [ ] Bulk caps in 0603 or larger
-- [ ] GNSS RTC_CLK_IN: 0 Ω to GND fitted, optional 1.8 V 32.768 kHz oscillator footprint (fit one, not both)
+- [ ] GNSS RTC_CLK_IN: 1.8 V 32.768 kHz oscillator fitted (SiT1532 or similar), 0 Ω to GND as DNP fallback
 - [ ] After the first MK3 boards: measure deep-sleep current and update `06-POWER-AND-DEEP-SLEEP.md`
 
 ## 6. New features for MK3
